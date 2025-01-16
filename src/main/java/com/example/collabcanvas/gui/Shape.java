@@ -5,7 +5,7 @@ import javafx.scene.paint.Color;
 
 public interface Shape {
 
-    void moveBy(int x, int y);
+    void moveBy(double dx, double dy);
 
     boolean contains(double x, double y);
 
