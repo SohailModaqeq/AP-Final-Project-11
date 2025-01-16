@@ -1,4 +1,4 @@
-package com.example.collabcanvas.gui;
+package model.shapes;
 
 //import javax.swing.text.Segment;
 import javafx.scene.canvas.GraphicsContext;

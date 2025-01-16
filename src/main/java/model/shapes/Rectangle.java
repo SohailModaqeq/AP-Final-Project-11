@@ -1,4 +1,4 @@
-package com.example.collabcanvas.gui;
+package model.shapes;
 
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
