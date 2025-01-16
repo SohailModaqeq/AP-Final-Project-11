@@ -1,12 +1,9 @@
 package main.java;
 
 import javafx.scene.paint.Color;
-import model.shapes.Circle;
-import model.shapes.Polyline;
-import model.shapes.Rectangle;
-import model.shapes.Shape;
+import model.shapes.*;
 
-import javax.swing.text.Segment;
+//import javax.swing.text.Segment;
 import java.util.ArrayList;
 import java.util.HashMap;
 
@@ -47,12 +44,15 @@ public class CanvasManager {
                         parseInt(steps[9]) / 255.0,   // Blue
                         1.0));                      // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
-//            } else if (steps[2].equals("segment")) {
-//                newShape = new Segment(Double.parseDouble(steps[3]),
-//                        Double.parseDouble(steps[4]),
-//                        Double.parseDouble(steps[5]),
-//                        Double.parseDouble(steps[6]), new Color(Double.parseDouble(steps[7])));                      // Alpha (fully opaque
-//                shapes.put(steps[1], newShape);
+            } else if (steps[2].equals("segment")) {
+                newShape = new Segment(Double.parseDouble(steps[3]),
+                        Double.parseDouble(steps[4]),
+                        Double.parseDouble(steps[5]),
+                        Double.parseDouble(steps[6]), new Color(parseInt(steps[7]) / 255.0, // Read
+                        parseInt(steps[8]) / 255.0,   // Green
+                        parseInt(steps[9]) / 255.0,   // Blue
+                        1.0));                      // Alpha (fully opaque                     // Alpha (fully opaque
+                shapes.put(steps[1], newShape);
             }
         } else if (steps[0].equals("move")) {
             Shape toMove = shapes.get(steps[1]);
