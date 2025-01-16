@@ -77,10 +77,10 @@ public class Segment implements Shape{
 
     @Override
     public boolean contains(double x, double y) {
-        return pointToSegmentSistance(x, y, x1,y1, x2, y2) <= 3;
+        return pointToSegmentDistance(x, y, x1,y1, x2, y2) <= 3;
     }
 
-    public static double pointToSegmentSistance(double x, double y, double x1, double y1, double x2, double y2){
+    public static double pointToSegmentDistance(double x, double y, double x1, double y1, double x2, double y2){
         double l2 = dist2(x1,y1,x2,y2);
         if (l2 == 0) return Math.sqrt(dist2(x,y,x1,y1));
         double t = ((x-x1)*(x2-x1) + (y-y1)*(y2-y1))/l2;
