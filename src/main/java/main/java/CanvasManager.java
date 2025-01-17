@@ -42,23 +42,23 @@ public class CanvasManager {
             if (steps[2].equalsIgnoreCase("circle")) {
                 newShape = new Circle(parseDouble(steps[3]),
                         parseDouble(steps[4]), parseDouble(steps[5]),
-                        parseDouble(steps[6]), parseColor(steps[7]));                      // Alpha (fully opaque
+                        parseDouble(steps[6]), parseColor(steps[7]));
                 shapes.put(steps[1], newShape);
             } else if (steps[2].equalsIgnoreCase("rectangle")) {
                 newShape = new Rectangle(parseDouble(steps[3]),
                         parseDouble(steps[4]), parseDouble(steps[5]),
-                        parseDouble(steps[6]), parseColor(steps[7]));                      // Alpha (fully opaque
+                        parseDouble(steps[6]), parseColor(steps[7]));
                 shapes.put(steps[1], newShape);
             } else if (steps[2].equalsIgnoreCase("polyline")) {
                 newShape = new Polyline(parseInt(steps[3]),
                         parseInt(steps[4]),
-                        parseColor(steps[7]));                      // Alpha (fully opaque
+                        parseColor(steps[7]));
                 shapes.put(steps[1], newShape);
             } else if (steps[2].equalsIgnoreCase("segment")) {
                 newShape = new Segment(Double.parseDouble(steps[3]),
                         Double.parseDouble(steps[4]),
                         Double.parseDouble(steps[5]),
-                        Double.parseDouble(steps[6]), parseColor(steps[7]));                      // Alpha (fully opaque                     // Alpha (fully opaque
+                        Double.parseDouble(steps[6]), parseColor(steps[7]));
                 shapes.put(steps[1], newShape);
             }
         } else if (steps[0].equalsIgnoreCase("move")) {
@@ -68,7 +68,7 @@ public class CanvasManager {
         } else if (steps[0].equalsIgnoreCase("delete")) {
             shapes.remove(steps[1]);
         } else if (steps[0].equalsIgnoreCase("recolor")) {
-            shapes.get(steps[1]).setColor(parseColor(steps[1]));                      // Alpha (fully opaque
+            shapes.get(steps[1]).setColor(parseColor(steps[1]));
         }
     }
 
