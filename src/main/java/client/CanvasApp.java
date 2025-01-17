@@ -43,20 +43,25 @@ public class CanvasApp extends Application {
 
     @Override
     public void start(Stage primaryStage) {
-        communicator = new CanvasCommunicator(SERVER_IP, SERVER_PORT, this);
-        communicator.start();
+        try {
+            communicator = new CanvasCommunicator(SERVER_IP, SERVER_PORT, this);
+            communicator.start();
 
-        BorderPane root = new BorderPane();
-        Canvas canvas = setupCanvas();
-        ToolBar toolBar = setupToolbar();
+            BorderPane root = new BorderPane();
+            canvas = setupCanvas();
+            ToolBar toolBar = setupToolbar();
 
-        root.setCenter(canvas);
-        root.setTop(toolBar);
+            root.setCenter(canvas);
+            root.setTop(toolBar);
 
-        Scene scene = new Scene(root, WIDTH, HEIGHT);
-        primaryStage.setTitle("Collaborative Canvas");
-        primaryStage.setScene(scene);
-        primaryStage.show();
+            Scene scene = new Scene(root, WIDTH, HEIGHT);
+            primaryStage.setTitle("Collaborative Canvas");
+            primaryStage.setScene(scene);
+            primaryStage.show();
+        } catch (Exception e) {
+            System.err.println("Error initializing the application.");
+            e.printStackTrace();
+        }
     }
 
     private Canvas setupCanvas(){
@@ -64,7 +69,7 @@ public class CanvasApp extends Application {
         GraphicsContext gc = canvas.getGraphicsContext2D();
 
         canvas.setOnMousePressed(e -> handlePress(e, gc));
-        canvas.setOnMouseDragged(e -> handleDrage(e, gc));
+        canvas.setOnMouseDragged(e -> handleDrag(e, gc));
         canvas.setOnMouseReleased(e -> handleRelease(e, gc));
 
         return canvas;
@@ -122,7 +127,7 @@ public class CanvasApp extends Application {
         }
     }
 
-    private void handleDrage(MouseEvent e, GraphicsContext gc) {
+    private void handleDrag(MouseEvent e, GraphicsContext gc) {
         endX = e.getX();
         endY = e.getY();
 
@@ -176,11 +181,16 @@ public class CanvasApp extends Application {
     }
 
     public void processServerMessage(String message) {
-        // Delegate to the CanvasManager to handle the message
-        canvasManager.processClientStep(message);
+        try {
+            // Delegate to the CanvasManager to handle the message
+            canvasManager.processClientStep(message);
 
-        // Trigger a canvas redraw
-        redraw();
+            // Trigger a canvas redraw
+            redraw();
+        } catch (Exception e) {
+            System.err.println("Error processing server message: " + message);
+            e.printStackTrace();
+        }
     }
 
     public static void main(String[] args) {
