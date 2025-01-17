@@ -12,7 +12,7 @@ import javafx.scene.paint.Color;
 import main.java.CanvasManager;
 import model.shapes.Shape;
 
-import java.util.Optional;
+
 
 public class CanvasController {
     @FXML
@@ -79,7 +79,7 @@ public class CanvasController {
     private void handleRelease(MouseEvent e) {
         if (getMode().equals("DRAW") && currentShape != null) {
             canvasManager.addShape(currentShape);
-            communicator.send("add " + currentShape.toString());
+            communicator.send("draw " + currentShape.toString());
             currentShape = null;
             redraw();
         } else if (getMode().equals("RECOLOR") && selectedShape != null) {
