@@ -1,14 +1,37 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.canvas.Canvas?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ColorPicker?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.RadioButton?>
+<?import javafx.scene.control.ToggleGroup?>
+<?import javafx.scene.layout.AnchorPane?>
+<?import javafx.scene.layout.HBox?>
 
-<?import java.lang.*?>
-<?import java.util.*?>
-<?import javafx.scene.*?>
-<?import javafx.scene.control.*?>
-<?import javafx.scene.layout.*?>
+<AnchorPane xmlns:fx="http://javafx.com/fxml/1"
+            xmlns="http://javafx.com/javafx/8"
+            fx:controller="client.CanvasController">
+    <!-- Toolbar at the Top -->
+    <HBox fx:id="topToolbar" spacing="10" style="-fx-padding: 10;" AnchorPane.topAnchor="10.0" AnchorPane.leftAnchor="10.0">
+        <ComboBox fx:id="shapeSelector" promptText="Select Shape"/>
+        <ColorPicker fx:id="colorPicker"/>
+        <RadioButton fx:id="drawButton" text="Draw" toggleGroup="$modeGroup" selected="true"/>
+        <RadioButton fx:id="moveButton" text="Move" toggleGroup="$modeGroup"/>
+        <RadioButton fx:id="recolorButton" text="Recolor" toggleGroup="$modeGroup"/>
+        <RadioButton fx:id="deleteButton" text="Delete" toggleGroup="$modeGroup"/>
+    </HBox>
 
-<AnchorPane xmlns="http://javafx.com/javafx"
-            xmlns:fx="http://javafx.com/fxml"
-            fx:controller="client.CanvasController"
-            prefHeight="400.0" prefWidth="600.0">
+    <!-- Canvas for Drawing -->
+    <Canvas fx:id="canvas" width="800" height="600"
+            AnchorPane.topAnchor="50.0" AnchorPane.leftAnchor="10.0"
+            AnchorPane.rightAnchor="10.0" AnchorPane.bottomAnchor="50.0"
+            style="-fx-border-color: black;"/>
 
+    <!-- Toolbar at the Bottom -->
+<!--    <HBox fx:id="bottomToolbar" spacing="10" style="-fx-padding: 10; -fx-alignment: center;"-->
+<!--          AnchorPane.bottomAnchor="10.0" AnchorPane.leftAnchor="10.0">-->
+<!--        <Button text="Clear" onAction="#clearCanvas"/>-->
+<!--        <Button text="Undo" onAction="#undoAction"/>-->
+<!--        <Button text="Redo" onAction="#redoAction"/>-->
+<!--    </HBox>-->
 </AnchorPane>

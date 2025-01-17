@@ -21,6 +21,7 @@ public class ClientHandler extends Thread {
         out.println(msg);
     }
 
+    @Override
     public void run() {
         try{
             System.out.println("Client connected.");
@@ -41,6 +42,7 @@ public class ClientHandler extends Thread {
             }
             System.out.println("client disconnected.");
             server.removeCommunicator(this);
+            out.close();
             in.close();
             socket.close();
         } catch (IOException e) {
