@@ -35,39 +35,40 @@ public class CanvasManager {
 
     public void processClientStep(String instruction) {
         String[] steps = instruction.split(" ");
+        System.out.println(steps[0]);
         Shape newShape;
 
         if (steps[0].equals("draw")) {
-            if (steps[2].equals("circle")) {
+            if (steps[2].equalsIgnoreCase("circle")) {
                 newShape = new Circle(parseDouble(steps[3]),
                         parseDouble(steps[4]), parseDouble(steps[5]),
-                        parseDouble(steps[6]), parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
+                        parseDouble(steps[6]), parseColor(steps[7]));                      // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
-            } else if (steps[2].equals("rectangle")) {
-                newShape = new Rectangle(parseInt(steps[3]),
-                        parseInt(steps[4]), parseInt(steps[5]),
-                        parseInt(steps[6]), parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
+            } else if (steps[2].equalsIgnoreCase("rectangle")) {
+                newShape = new Rectangle(parseDouble(steps[3]),
+                        parseDouble(steps[4]), parseDouble(steps[5]),
+                        parseDouble(steps[6]), parseColor(steps[7]));                      // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
-            } else if (steps[2].equals("polyline")) {
+            } else if (steps[2].equalsIgnoreCase("polyline")) {
                 newShape = new Polyline(parseInt(steps[3]),
                         parseInt(steps[4]),
-                        parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
+                        parseColor(steps[7]));                      // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
-            } else if (steps[2].equals("segment")) {
+            } else if (steps[2].equalsIgnoreCase("segment")) {
                 newShape = new Segment(Double.parseDouble(steps[3]),
                         Double.parseDouble(steps[4]),
                         Double.parseDouble(steps[5]),
-                        Double.parseDouble(steps[6]), parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque                     // Alpha (fully opaque
+                        Double.parseDouble(steps[6]), parseColor(steps[7]));                      // Alpha (fully opaque                     // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
             }
-        } else if (steps[0].equals("move")) {
+        } else if (steps[0].equalsIgnoreCase("move")) {
             Shape toMove = shapes.get(steps[1]);
             toMove.moveBy(parseInt(steps[2]), parseInt(steps[3]));
             shapes.put(steps[1], toMove);
-        } else if (steps[0].equals("delete")) {
+        } else if (steps[0].equalsIgnoreCase("delete")) {
             shapes.remove(steps[1]);
-        } else if (steps[0].equals("recolor")) {
-            shapes.get(steps[1]).setColor(parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
+        } else if (steps[0].equalsIgnoreCase("recolor")) {
+            shapes.get(steps[1]).setColor(parseColor(steps[1]));                      // Alpha (fully opaque
         }
     }
 
@@ -136,15 +137,24 @@ public class CanvasManager {
 
     public ArrayList<String> getCurrentCanvasState() {
         ArrayList<String> allStringInstruction = new ArrayList<>();
-        if (shapes.isEmpty()) return null;
+        if (shapes.isEmpty()) {
+            return allStringInstruction;
+        }
         for (String key : shapes.keySet()) {
             allStringInstruction.add("draw " + key + shapes.get(key).toString());
         }
         return allStringInstruction;
     }
 
-    private Color parseColor(String red, String green, String blue) {
-        return Color.color(parseInt(red) / 255.0, parseInt(green) / 255.0, parseInt(blue) / 255.0);
+//    private Color parseColor(String red, String green, String blue) {
+//        return Color.color(parseInt(red) / 255.0, parseInt(green) / 255.0, parseInt(blue) / 255.0);
+//    }
+
+    private Color parseColor(String hexColor) {
+        if (hexColor.startsWith("0x")) {
+            hexColor = hexColor.substring(2);  // Remove the '0x' prefix
+        }
+        return Color.web("#" + hexColor);  // Convert the cleaned-up hex string to a Color object
     }
 
 }
