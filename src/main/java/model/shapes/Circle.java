@@ -73,4 +73,11 @@ public class Circle implements Shape {
         return "Ellipse [x1=" + x1 + ", y1=" + y1 + ", x2=" + x2 + ", y2=" + y2 + ", color=" + color.toString() + "]";
     }
 
+
+    @Override
+    public void update(double endX, double endY) {
+        this.x2 = endX;
+        this.y2 = endY;
+    }
+
 }

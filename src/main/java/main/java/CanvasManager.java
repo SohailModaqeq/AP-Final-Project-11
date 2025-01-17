@@ -6,6 +6,8 @@ import model.shapes.*;
 //import javax.swing.text.Segment;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 
 import static java.lang.Double.parseDouble;
 import static java.lang.Float.parseFloat;
@@ -15,6 +17,22 @@ import static java.lang.Integer.parseInt;
 public class CanvasManager {
     private HashMap<String, Shape> shapes = new HashMap<>();
 
+
+    public Shape createShape(String shapeType, double startX, double startY, Color color) {
+        switch (shapeType.toLowerCase()) {
+            case "circle":
+                return new Circle(startX, startY, startX, startY, color); // Temporary same end coordinates
+            case "rectangle":
+                return new Rectangle(startX, startY, startX, startY, color); // Temporary same end coordinates
+            case "segment":
+                return new Segment(startX, startY, startX, startY, color); // Temporary same end coordinates
+            case "polyline":
+                return new Polyline(startX, startY, color);
+            default:
+                throw new IllegalArgumentException("Unsupported shape type: " + shapeType);
+        }
+    }
+
     public void processClientStep(String instruction) {
         String[] steps = instruction.split(" ");
         Shape newShape;
@@ -23,35 +41,23 @@ public class CanvasManager {
             if (steps[2].equals("circle")) {
                 newShape = new Circle(parseDouble(steps[3]),
                         parseDouble(steps[4]), parseDouble(steps[5]),
-                        parseDouble(steps[6]), new Color(parseInt(steps[7]) / 255.0, // Read
-                        parseInt(steps[8]) / 255.0,   // Green
-                        parseInt(steps[9]) / 255.0,   // Blue
-                        1.0));                      // Alpha (fully opaque
+                        parseDouble(steps[6]), parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
             } else if (steps[2].equals("rectangle")) {
                 newShape = new Rectangle(parseInt(steps[3]),
                         parseInt(steps[4]), parseInt(steps[5]),
-                        parseInt(steps[6]), new Color(parseInt(steps[7]) / 255.0, // Read
-                        parseInt(steps[8]) / 255.0,   // Green
-                        parseInt(steps[9]) / 255.0,   // Blue
-                        1.0));                      // Alpha (fully opaque
+                        parseInt(steps[6]), parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
             } else if (steps[2].equals("polyline")) {
                 newShape = new Polyline(parseInt(steps[3]),
                         parseInt(steps[4]),
-                         new Color(parseInt(steps[7]) / 255.0, // Read
-                        parseInt(steps[8]) / 255.0,   // Green
-                        parseInt(steps[9]) / 255.0,   // Blue
-                        1.0));                      // Alpha (fully opaque
+                        parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
             } else if (steps[2].equals("segment")) {
                 newShape = new Segment(Double.parseDouble(steps[3]),
                         Double.parseDouble(steps[4]),
                         Double.parseDouble(steps[5]),
-                        Double.parseDouble(steps[6]), new Color(parseInt(steps[7]) / 255.0, // Read
-                        parseInt(steps[8]) / 255.0,   // Green
-                        parseInt(steps[9]) / 255.0,   // Blue
-                        1.0));                      // Alpha (fully opaque                     // Alpha (fully opaque
+                        Double.parseDouble(steps[6]), parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque                     // Alpha (fully opaque
                 shapes.put(steps[1], newShape);
             }
         } else if (steps[0].equals("move")) {
@@ -61,21 +67,38 @@ public class CanvasManager {
         } else if (steps[0].equals("delete")) {
             shapes.remove(steps[1]);
         } else if (steps[0].equals("recolor")) {
-            shapes.get(steps[1]).setColor(new Color(Integer.parseInt(steps[7]) / 255.0, // Read
-                    Integer.parseInt(steps[8]) / 255.0,   // Green
-                    Integer.parseInt(steps[9]) / 255.0,   // Blue
-                    1.0));                      // Alpha (fully opaque
+            shapes.get(steps[1]).setColor(parseColor(steps[7], steps[8], steps[9]));                      // Alpha (fully opaque
         }
     }
 
 
-    public void addShape(String id, Shape shape) {
+    public String addShape(Shape shape) {
+        String id = "shape" + (shapes.size() + 1);
         shapes.put(id, shape);
+        return "draw " + id + " " + shape.toString();
     }
 
-    public void removeShape(String id) {
-        shapes.remove(id);
+    public String removeShape(String id) {
+        if (shapes.containsKey(id)) {
+            shapes.remove(id);
+            return "delete " + id;
+        }
+        return null;
     }
+
+    public Optional<Shape> findShape(double x, double y) {
+        return shapes.values().stream().filter(shape -> shape.contains(x, y)).findFirst();
+    }
+
+    public String getShapeId(Shape shape) {
+        return shapes.entrySet().stream().filter(entry -> entry.getValue().equals(shape)).map(Map.Entry::getKey).findFirst().orElse(null);
+    }
+
+    public ArrayList<Shape> getShapes(){
+        return new ArrayList<>(shapes.values());
+    }
+
+
 
     public void updateShape(String id, Shape shape) {
         if (shapes.containsKey(id)) {
@@ -83,9 +106,6 @@ public class CanvasManager {
         }
     }
 
-    public HashMap<String, Shape> getShapes() {
-        return shapes;
-    }
 
     public void recolorShape(String id, Color newColor){
         if (shapes.containsKey(id)) {
@@ -121,6 +141,10 @@ public class CanvasManager {
             allStringInstruction.add("draw " + key + shapes.get(key).toString());
         }
         return allStringInstruction;
+    }
+
+    private Color parseColor(String red, String green, String blue) {
+        return Color.color(parseInt(red) / 255.0, parseInt(green) / 255.0, parseInt(blue) / 255.0);
     }
 
 }

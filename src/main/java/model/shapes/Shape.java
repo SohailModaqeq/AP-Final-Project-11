@@ -16,4 +16,6 @@ public interface Shape {
     void draw(GraphicsContext gc);
 
     void setCorners(double x1, double y1, double x2, double y2);
+
+    void update(double endX, double endY);
 }

@@ -98,4 +98,15 @@ public class Polyline implements Shape{
         }
         return sb.toString();
     }
+
+
+    @Override
+    public void update(double endX, double endY) {
+        if (!segments.isEmpty()) {
+            Segment lastSegment = segments.get(segments.size() - 1);
+            lastSegment.update(endX, endY);
+        } else {
+            segments.add(new Segment(endX, endY, endX, endY, color));
+        }
+    }
 }

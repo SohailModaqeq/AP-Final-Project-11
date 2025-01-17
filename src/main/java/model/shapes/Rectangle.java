@@ -4,7 +4,7 @@ import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 public class Rectangle implements Shape{
-    private int x1,y1,x2,y2;
+    private double x1,y1,x2,y2;
     private Color color;
 
     public Rectangle(int x1, int y1, Color color) {
@@ -56,24 +56,30 @@ public class Rectangle implements Shape{
         gc.fillRect(x1, y1, getWidth(), getHeight());
     }
 
-    public int getX1() {
+    public double getX1() {
         return x1;
     }
 
-    public int getY1() {
+    public double getY1() {
         return y1;
     }
 
-    public int getWidth(){
+    public double getWidth(){
         return x2-x1;
     }
 
-    public int getHeight(){
+    public double getHeight(){
         return y2-y1;
     }
 
     @Override
     public String toString() {
         return "rectangle " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + color.toString();
+    }
+
+    @Override
+    public void update(double endX, double endY) {
+        this.x2 = endX;
+        this.y2 = endY;
     }
 }

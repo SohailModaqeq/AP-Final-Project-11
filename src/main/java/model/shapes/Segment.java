@@ -103,4 +103,11 @@ public class Segment implements Shape{
     public String toString() {
         return "segment " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + color.toString();
     }
+
+
+    @Override
+    public void update(double endX, double endY) {
+        this.x2 = endX;
+        this.y2 = endY;
+    }
 }
