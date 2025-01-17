@@ -12,8 +12,6 @@ import javafx.scene.paint.Color;
 import main.java.CanvasManager;
 import model.shapes.Shape;
 
-
-
 public class CanvasController {
     @FXML
     private Canvas canvas;
@@ -53,6 +51,8 @@ public class CanvasController {
 
         colorPicker.setValue(Color.BLACK);
         colorPicker.setOnAction(e -> currentColor = colorPicker.getValue());
+
+        drawButton.setSelected(true); // Ensure DRAW mode is default
     }
 
     private void handlePress(MouseEvent e) {
@@ -61,7 +61,8 @@ public class CanvasController {
 
         switch (getMode()) {
             case "DRAW" -> currentShape = canvasManager.createShape(shapeType, startX, startY, currentColor);
-            case "MOVE", "RECOLOR", "DELETE" -> canvasManager.findShape(startX, startY).ifPresent(shape -> selectedShape = shape);
+            case "MOVE", "RECOLOR", "DELETE" -> canvasManager.findShape(startX, startY)
+                    .ifPresent(shape -> selectedShape = shape);
         }
     }
 
@@ -78,13 +79,18 @@ public class CanvasController {
 
     private void handleRelease(MouseEvent e) {
         if (getMode().equals("DRAW") && currentShape != null) {
+            System.out.println("Finalizing shape: " + currentShape);
             canvasManager.addShape(currentShape);
-            communicator.send("draw " + currentShape.toString());
+            if (communicator != null) {
+                communicator.send("draw " + currentShape.toString());
+            }
             currentShape = null;
             redraw();
         } else if (getMode().equals("RECOLOR") && selectedShape != null) {
             selectedShape.setColor(currentColor);
-            communicator.send("recolor " + selectedShape.toString());
+            if (communicator != null) {
+                communicator.send("recolor " + selectedShape.toString());
+            }
             redraw();
         }
     }
@@ -102,23 +108,4 @@ public class CanvasController {
         gc.clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
         canvasManager.getShapes().forEach(shape -> shape.draw(gc));
     }
-
-//    @FXML
-//    private void clearCanvas() {
-//        canvas.getGraphicsContext2D().clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
-//        canvasManager.clearShapes();
-//    }
-//
-//    @FXML
-//    private void undoAction() {
-//        canvasManager.undo();
-//        redraw();
-//    }
-//
-//    @FXML
-//    private void redoAction() {
-//        canvasManager.redo();
-//        redraw();
-//    }
-
 }

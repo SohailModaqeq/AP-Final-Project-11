@@ -19,13 +19,14 @@ public class CanvasManager {
 
 
     public Shape createShape(String shapeType, double startX, double startY, Color color) {
+        System.out.println("Creating shape: " + shapeType + " at (" + startX + ", " + startY + ") with color " + color);
         switch (shapeType.toLowerCase()) {
             case "circle":
-                return new Circle(startX, startY, startX, startY, color); // Temporary same end coordinates
+                return new Circle(startX, startY, color); // Temporary same end coordinates
             case "rectangle":
-                return new Rectangle(startX, startY, startX, startY, color); // Temporary same end coordinates
+                return new Rectangle(startX, startY, color); // Temporary same end coordinates
             case "segment":
-                return new Segment(startX, startY, startX, startY, color); // Temporary same end coordinates
+                return new Segment(startX, startY, color); // Temporary same end coordinates
             case "polyline":
                 return new Polyline(startX, startY, color);
             default:

@@ -68,6 +68,8 @@ public class Circle implements Shape {
         gc.fillOval(x1, y1, x2 - x1, y2 - y1);
     }
 
+
+
     @Override
     public String toString() {
         return "Circle " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + color.toString();

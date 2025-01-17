@@ -7,7 +7,7 @@ public class Rectangle implements Shape{
     private double x1,y1,x2,y2;
     private Color color;
 
-    public Rectangle(int x1, int y1, Color color) {
+    public Rectangle(double x1, double y1, Color color) {
         this.x1 = x1;
         this.y1 = y1;
         this.x2 = x1;
