@@ -41,6 +41,11 @@ public class CanvasApp extends Application {
 
     private double startX, startY, endX, endY;
 
+    public CanvasApp() {
+        this.canvas = new Canvas(WIDTH, HEIGHT);
+        setupCanvas();
+    }
+
     @Override
     public void start(Stage primaryStage) {
         try {
@@ -65,7 +70,6 @@ public class CanvasApp extends Application {
     }
 
     private Canvas setupCanvas(){
-        Canvas canvas = new Canvas(WIDTH, HEIGHT);
         GraphicsContext gc = canvas.getGraphicsContext2D();
 
         canvas.setOnMousePressed(e -> handlePress(e, gc));
