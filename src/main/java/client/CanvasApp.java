@@ -77,7 +77,7 @@ public class CanvasApp extends Application {
 
     private ToolBar setupToolbar(){
         ComboBox<String> shapeSelector = new ComboBox<>();
-        shapeSelector.getItems().addAll("Circle", "rectangle", "segment", "polyline");
+        shapeSelector.getItems().addAll("Circle", "rectangle", "Line");
         shapeSelector.setValue("Circle");
         shapeSelector.setOnAction(e -> shapeType = shapeSelector.getValue());
 

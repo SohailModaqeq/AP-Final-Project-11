@@ -3,7 +3,7 @@ package main.java;
 import javafx.scene.paint.Color;
 import model.shapes.*;
 
-//import javax.swing.text.Segment;
+//import javax.swing.text.Line;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -24,10 +24,8 @@ public class CanvasManager {
                 return new Circle(startX, startY, startX, startY, color); // Temporary same end coordinates
             case "rectangle":
                 return new Rectangle(startX, startY, startX, startY, color); // Temporary same end coordinates
-            case "segment":
-                return new Segment(startX, startY, startX, startY, color); // Temporary same end coordinates
-            case "polyline":
-                return new Polyline(startX, startY, color);
+            case "line":
+                return new Line(startX, startY, startX, startY, color); // Temporary same end coordinates
             default:
                 throw new IllegalArgumentException("Unsupported shape type: " + shapeType);
         }
@@ -49,13 +47,8 @@ public class CanvasManager {
                         parseDouble(steps[4]), parseDouble(steps[5]),
                         parseDouble(steps[6]), parseColor(steps[7]));
                 shapes.put(steps[1], newShape);
-            } else if (steps[2].equalsIgnoreCase("polyline")) {
-                newShape = new Polyline(parseInt(steps[3]),
-                        parseInt(steps[4]),
-                        parseColor(steps[7]));
-                shapes.put(steps[1], newShape);
-            } else if (steps[2].equalsIgnoreCase("segment")) {
-                newShape = new Segment(Double.parseDouble(steps[3]),
+            } else if (steps[2].equalsIgnoreCase("line")) {
+                newShape = new Line(Double.parseDouble(steps[3]),
                         Double.parseDouble(steps[4]),
                         Double.parseDouble(steps[5]),
                         Double.parseDouble(steps[6]), parseColor(steps[7]));
