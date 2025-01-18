@@ -186,7 +186,7 @@ public class CanvasManager {
         if (hexColor.startsWith("0x")) {
             hexColor = hexColor.substring(2);  // Remove the '0x' prefix
         }
-        return Color.web("#" + hexColor);  // Convert the cleaned-up hex string to a Color object
+        return Color.web("#"+hexColor);  // Convert the cleaned-up hex string to a Color object
     }
 
 }
