@@ -6,12 +6,24 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
 
+/**
+ * Handles communication between the client and the server for the collaborative canvas application.
+ * This class manages sending and receiving messages and acts as a bridge between the client-side application
+ * and the server.
+ */
 public class CanvasCommunicator extends Thread {
     private PrintWriter out;
     private BufferedReader in;
     protected CanvasApp canvas;
     private Socket socket;
 
+    /**
+     * Constructs a {@code CanvasCommunicator} object and initializes the connection to the server.
+     *
+     * @param serverIP the IP address of the server.
+     * @param PORT     the port number to connect to the server.
+     * @param canvas   the instance of the client-side application for processing server messages.
+     */
     public CanvasCommunicator(String serverIP, int PORT, CanvasApp canvas) {
         this.canvas = canvas;
         System.out.println("Connecting to " + serverIP + ":" + PORT +"...");
@@ -27,6 +39,11 @@ public class CanvasCommunicator extends Thread {
         }
     }
 
+    /**
+     * Sends a message to the server.
+     *
+     * @param message the message to send to the server.
+     */
     public void send(String message) {
         if (out != null) {
             System.out.println("Sending to server: " + message);
@@ -37,6 +54,10 @@ public class CanvasCommunicator extends Thread {
         }
     }
 
+    /**
+     * The main run method for the thread. Continuously listens for messages from the server
+     * and passes them to the client application for processing.
+     */
     @Override
     public void run() {
         try{
@@ -53,6 +74,9 @@ public class CanvasCommunicator extends Thread {
         }
     }
 
+    /**
+     * Closes all resources including input/output streams and the socket connection.
+     */
     private void closeResources() {
         try {
             if (in != null) {

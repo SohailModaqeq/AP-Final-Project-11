@@ -13,6 +13,8 @@ import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import main.java.CanvasManager;
 import model.shapes.Shape;
+//import model.shapes.Shape;
+
 import java.util.Optional;
 
 public class CanvasApp extends Application {
@@ -58,6 +60,7 @@ public class CanvasApp extends Application {
             primaryStage.setScene(scene);  // Set the scene for the primary stage
             primaryStage.show();// Show the window
         } catch (Exception e) {
+            System.err.println("Error initializing the application.");
             e.printStackTrace();
         }
     }
