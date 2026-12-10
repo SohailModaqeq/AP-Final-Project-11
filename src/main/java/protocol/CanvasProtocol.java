@@ -1,0 +1,106 @@
+package protocol;
+
+import model.CanvasCommand;
+import model.shapes.Shape;
+import model.shapes.ShapeType;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.UUID;
+
+/** UTF-8 commands, one per line. The server ends a new client's snapshot with READY. */
+public final class CanvasProtocol {
+    public static final String READY = "ready";
+    private static final int MAX_LINE_LENGTH = 512;
+
+    private CanvasProtocol() {
+    }
+
+    public static String encode(CanvasCommand command) {
+        return switch (command) {
+            case CanvasCommand.Draw draw -> {
+                Shape shape = draw.shape();
+                yield "draw " + draw.id() + " " + shape.type().name().toLowerCase(Locale.ROOT)
+                        + " " + shape.x1() + " " + shape.y1() + " " + shape.x2() + " " + shape.y2()
+                        + " " + HexFormat.of().toHexDigits(shape.rgba());
+            }
+            case CanvasCommand.Move move -> "move " + move.id() + " " + move.dx() + " " + move.dy();
+            case CanvasCommand.Recolor recolor ->
+                    "recolor " + recolor.id() + " " + HexFormat.of().toHexDigits(recolor.rgba());
+            case CanvasCommand.Delete delete -> "delete " + delete.id();
+        };
+    }
+
+    public static CanvasCommand decode(String line) {
+        String[] parts = line.strip().split("\\s+");
+        return switch (parts[0]) {
+            case "draw" -> {
+                requireSize(parts, 8);
+                ShapeType type = ShapeType.valueOf(parts[2].toUpperCase(Locale.ROOT));
+                Shape shape = new Shape(type, Double.parseDouble(parts[3]), Double.parseDouble(parts[4]),
+                        Double.parseDouble(parts[5]), Double.parseDouble(parts[6]), parseColor(parts[7]));
+                yield new CanvasCommand.Draw(parseId(parts[1]), shape);
+            }
+            case "move" -> {
+                requireSize(parts, 4);
+                yield new CanvasCommand.Move(parseId(parts[1]), Double.parseDouble(parts[2]),
+                        Double.parseDouble(parts[3]));
+            }
+            case "recolor" -> {
+                requireSize(parts, 3);
+                yield new CanvasCommand.Recolor(parseId(parts[1]), parseColor(parts[2]));
+            }
+            case "delete" -> {
+                requireSize(parts, 2);
+                yield new CanvasCommand.Delete(parseId(parts[1]));
+            }
+            default -> throw new IllegalArgumentException("Unknown canvas command.");
+        };
+    }
+
+    public static String readLine(BufferedReader reader) throws IOException {
+        StringBuilder line = new StringBuilder();
+        for (int character; (character = reader.read()) != -1; ) {
+            if (character == '\n') {
+                return line.toString();
+            }
+            if (line.length() == MAX_LINE_LENGTH) {
+                throw new IOException("Canvas message exceeds the maximum length.");
+            }
+            line.append((char) character);
+        }
+        if (!line.isEmpty()) {
+            throw new IOException("Connection closed during a canvas message.");
+        }
+        return null;
+    }
+
+    public static void writeLine(BufferedWriter writer, String line) throws IOException {
+        writer.write(line);
+        writer.write('\n');
+    }
+
+    private static void requireSize(String[] parts, int expected) {
+        if (parts.length != expected) {
+            throw new IllegalArgumentException("Wrong number of fields in canvas command.");
+        }
+    }
+
+    private static UUID parseId(String token) {
+        UUID id = UUID.fromString(token);
+        if (!id.toString().equalsIgnoreCase(token)) {
+            throw new IllegalArgumentException("Invalid shape ID.");
+        }
+        return id;
+    }
+
+    private static int parseColor(String token) {
+        if (token.length() != 8) {
+            throw new IllegalArgumentException("Canvas colors must use eight RGBA hex digits.");
+        }
+        return HexFormat.fromHexDigits(token);
+    }
+}

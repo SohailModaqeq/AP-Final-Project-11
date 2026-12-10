@@ -1,21 +1,74 @@
 package model.shapes;
 
-import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.paint.Color;
+import java.util.Objects;
 
-public interface Shape {
+public record Shape(ShapeType type, double x1, double y1, double x2, double y2, int rgba) {
+    private static final double LINE_HIT_TOLERANCE = 3;
 
-    void moveBy(double dx, double dy);
+    public Shape {
+        Objects.requireNonNull(type, "type");
+        if (!Double.isFinite(x1) || !Double.isFinite(y1) || !Double.isFinite(x2) || !Double.isFinite(y2)) {
+            throw new IllegalArgumentException("Shape coordinates must be finite.");
+        }
+    }
 
-    boolean contains(double x, double y);
+    public Shape withEndpoint(double x, double y) {
+        return new Shape(type, x1, y1, x, y, rgba);
+    }
 
-    Color getColor();
+    public Shape moved(double dx, double dy) {
+        return new Shape(type, x1 + dx, y1 + dy, x2 + dx, y2 + dy, rgba);
+    }
 
-    void setColor(Color color);
+    public Shape recolored(int color) {
+        return new Shape(type, x1, y1, x2, y2, color);
+    }
 
-    void draw(GraphicsContext gc);
+    public double left() {
+        return Math.min(x1, x2);
+    }
 
-   // void setCorners(double x1, double y1, double x2, double y2);
+    public double top() {
+        return Math.min(y1, y2);
+    }
 
-    void update(double endX, double endY);
+    public double width() {
+        return Math.abs(x2 - x1);
+    }
+
+    public double height() {
+        return Math.abs(y2 - y1);
+    }
+
+    public boolean contains(double x, double y) {
+        return switch (type) {
+            case RECTANGLE -> x >= left() && x <= Math.max(x1, x2)
+                    && y >= top() && y <= Math.max(y1, y2);
+            case CIRCLE -> containsOval(x, y);
+            case LINE -> distanceToLine(x, y) <= LINE_HIT_TOLERANCE;
+        };
+    }
+
+    private boolean containsOval(double x, double y) {
+        double radiusX = width() / 2;
+        double radiusY = height() / 2;
+        if (radiusX == 0 || radiusY == 0) {
+            return distanceToLine(x, y) <= LINE_HIT_TOLERANCE;
+        }
+        double dx = (x - left() - radiusX) / radiusX;
+        double dy = (y - top() - radiusY) / radiusY;
+        return dx * dx + dy * dy <= 1;
+    }
+
+    private double distanceToLine(double x, double y) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double length = Math.hypot(dx, dy);
+        if (length == 0) {
+            return Math.hypot(x - x1, y - y1);
+        }
+        double offset = (x - x1) * (dx / length) + (y - y1) * (dy / length);
+        double t = Math.clamp(offset / length, 0, 1);
+        return Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy));
+    }
 }

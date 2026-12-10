@@ -1,133 +1,97 @@
 package server;
 
-import main.java.CanvasManager;
+import model.CanvasBoard;
+import model.CanvasCommand;
+import protocol.CanvasProtocol;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
-/**
- * The {@code CanvasServer} class represents the server side of the collaborative canvas.
- * It handles client connections, manages communication, and synchronizes the canvas state across all connected clients.
- */
+public final class CanvasServer implements AutoCloseable {
+    private static final System.Logger LOG = System.getLogger(CanvasServer.class.getName());
 
-public class CanvasServer {
-    private ServerSocket listen;
-    private ArrayList<ClientHandler> clients;
-    private CanvasManager canvasManager;
+    private final ServerSocket listener;
+    private final CanvasBoard board = new CanvasBoard();
+    private final Set<ClientHandler> clients = new HashSet<>();
 
-    /**
-     * Constructor
-     *
-     * @param listen the ServerSocket used to accept client connections.
-     */
-    public CanvasServer(ServerSocket listen) {
-        this.listen = listen;
-        canvasManager = new CanvasManager();
-        clients = new ArrayList<>();
+    public CanvasServer(ServerSocket listener) {
+        this.listener = listener;
     }
 
-    /**
-     * Returns the {@code CanvasManager} instance used by the server.
-     *
-     * @return the {@code CanvasManager}.
-     */
-    public CanvasManager getCanvasManager() {
-        return canvasManager;
-    }
-
-    /**
-     * Continuously listens for and accepts client connections. Each connected client is handled by a
-     * separate {@code ClientHandler} thread.
-     *
-     * @throws IOException if an I/O error occurs when accepting connections or interacting with the server socket.
-     */
-    public void getConnections() throws IOException {
-        System.out.println("Server ready for connections...");
-        try {
-            while (true) {
-                try {
-                    // Accept incoming client connections and starts a new ClientHandler thread
-                    ClientHandler clientHandler = new ClientHandler(listen.accept(), this);
-                    clientHandler.setDaemon(true);
-                    clientHandler.start();
-                    addCommunicator(clientHandler);
-                }catch (IOException e) {
-                    System.err.println("Error accepting client connection: " + e.getMessage());
+    public void serve() throws IOException {
+        while (!listener.isClosed()) {
+            try {
+                Socket socket = listener.accept();
+                Thread.startVirtualThread(new ClientHandler(socket, this));
+            } catch (SocketException exception) {
+                if (!listener.isClosed()) {
+                    throw exception;
                 }
             }
-        }finally {
-            closeServer(); // Close the server socket
         }
     }
 
-    /**
-     * Adds a new {@code ClientHandler} to the list of connected clients.
-     *
-     * @param clientHandler the {@code ClientHandler} to add.
-     */
-    public synchronized void addCommunicator(ClientHandler clientHandler) {
-        clients.add(clientHandler);
-        System.out.println("Client added. Total clients: " + clients.size());
-    }
-
-    /**
-     * Removes a {@code ClientHandler} from the list of connected clients.
-     *
-     * @param clientHandler the {@code ClientHandler} to remove.
-     */
-    public synchronized void removeCommunicator(ClientHandler clientHandler) {
-        clients.remove(clientHandler);
-        System.out.println("Client removed. Total clients: " + clients.size());
-    }
-
-    /**
-     * Broadcasts a message to all connected clients.
-     *
-     * @param message the message to broadcast.
-     */
-    public synchronized void broadcast(String message) {
-        System.out.println("Broadcasting message: " + message);
-        for (ClientHandler client : clients) {
-            client.send(message);
+    // Queue the complete snapshot before admitting the client to the live update stream.
+    synchronized boolean join(ClientHandler client) {
+        if (listener.isClosed()) {
+            return false;
         }
+        List<String> snapshot = new ArrayList<>();
+        for (CanvasCommand.Draw draw : board.snapshot()) {
+            snapshot.add(CanvasProtocol.encode(draw));
+        }
+        snapshot.add(CanvasProtocol.READY);
+        client.enqueue(snapshot);
+        clients.add(client);
+        return true;
     }
 
-    /**
-     * Closes the server socket to stop accepting client connections.
-     */
-    private void closeServer() {
-        try{
-            if (listen != null && !listen.isClosed()) {
-                listen.close();
-                System.out.println("Server socket closed.");
+    // Applying an edit and queueing its broadcast are one operation.
+    synchronized void apply(ClientHandler sender, CanvasCommand command) {
+        if (listener.isClosed() || !clients.contains(sender) || !board.apply(command)) {
+            return;
+        }
+
+        List<String> update = List.of(CanvasProtocol.encode(command));
+        clients.removeIf(client -> {
+            if (client.enqueue(update)) {
+                return false;
             }
-        }catch (IOException e) {
-            System.err.println("Error closing server socket: " + e.getMessage());
-        }
+            client.close();
+            return true;
+        });
     }
 
-    /**
-     * The entry point for the server application. Initializes the server and starts listening for connections.
-     *
-     * @param args command-line arguments (not used).
-     */
-    public static void main(String[] args) {
-        ServerSocket serverSocket = null;
-        try {
-            serverSocket = new ServerSocket(8080);
+    synchronized void leave(ClientHandler client) {
+        clients.remove(client);
+    }
 
-            new CanvasServer(serverSocket).getConnections();
-        } catch (IOException e) {
-            System.err.println("Server failed to start: " + e.getMessage());
+    @Override
+    public synchronized void close() throws IOException {
+        try {
+            listener.close();
         } finally {
-            if (serverSocket != null && !serverSocket.isClosed()) {
-                try{
-                    serverSocket.close();
-                }catch (IOException e) {
-                    System.err.println("Error closing server socket: " + e.getMessage());
-                }
-            }
+            clients.forEach(ClientHandler::close);
+            clients.clear();
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length > 2) {
+            throw new IllegalArgumentException("Usage: java -cp target/classes server.CanvasServer [port] [bind-address]");
+        }
+        int port = args.length >= 1 ? Integer.parseInt(args[0]) : 8080;
+        InetAddress address = InetAddress.getByName(args.length == 2 ? args[1] : "127.0.0.1");
+        try (CanvasServer server = new CanvasServer(new ServerSocket(port, 50, address))) {
+            LOG.log(System.Logger.Level.INFO, "Canvas server listening on {0}", server.listener.getLocalSocketAddress());
+            server.serve();
         }
     }
 }
