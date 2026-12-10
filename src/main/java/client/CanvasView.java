@@ -1,0 +1,191 @@
+package client;
+
+import javafx.application.Platform;
+import javafx.geometry.Insets;
+import javafx.geometry.Point2D;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.control.ColorPicker;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.Separator;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.ToolBar;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.paint.Color;
+import model.CanvasBoard;
+import model.CanvasCommand;
+import model.shapes.Shape;
+import model.shapes.ShapeType;
+
+import java.util.UUID;
+
+final class CanvasView extends BorderPane implements AutoCloseable {
+    private enum Tool {
+        DRAW, MOVE, RECOLOR, DELETE
+    }
+
+    private final Canvas canvas = new Canvas(800, 600);
+    private final CanvasRenderer renderer = new CanvasRenderer(canvas);
+    private final CanvasBoard board = new CanvasBoard();
+    private final CanvasConnection connection = new CanvasConnection();
+    private final ComboBox<ShapeType> shapePicker = new ComboBox<>();
+    private final ColorPicker colorPicker = new ColorPicker(Color.BLACK);
+    private final Label connectionStatus = new Label("Connecting to the canvas server…");
+    private final ToolBar tools;
+
+    private Tool tool = Tool.DRAW;
+    private Tool gestureTool;
+    private Point2D start;
+    private Point2D end;
+    private Shape draft;
+    private UUID selectedId;
+    private boolean ready;
+
+    CanvasView() {
+        tools = buildTools();
+        setTop(tools);
+        setCenter(canvas);
+        setBottom(connectionStatus);
+        setMargin(connectionStatus, new Insets(5, 8, 5, 8));
+
+        canvas.setId("drawing-canvas");
+        canvas.setOnMousePressed(this::press);
+        canvas.setOnMouseDragged(this::drag);
+        canvas.setOnMouseReleased(this::release);
+        setConnected(false);
+    }
+
+    void connect(String host, int port) {
+        connection.start(host, port,
+                command -> Platform.runLater(() -> apply(command)),
+                () -> Platform.runLater(() -> {
+                    setConnected(true);
+                    connectionStatus.setText("Connected to " + host + ":" + port);
+                    redraw();
+                }),
+                message -> Platform.runLater(() -> {
+                    setConnected(false);
+                    resetGesture();
+                    connectionStatus.setText(message);
+                    redraw();
+                }));
+    }
+
+    private ToolBar buildTools() {
+        shapePicker.getItems().setAll(ShapeType.values());
+        shapePicker.setValue(ShapeType.CIRCLE);
+        shapePicker.setAccessibleText("Shape");
+        colorPicker.setAccessibleText("Color");
+
+        ToggleGroup group = new ToggleGroup();
+        RadioButton draw = toolButton("Draw", Tool.DRAW, group);
+        draw.setSelected(true);
+        return new ToolBar(new Label("Shape:"), shapePicker, new Label("Color:"), colorPicker,
+                new Separator(), draw, toolButton("Move", Tool.MOVE, group),
+                toolButton("Recolor", Tool.RECOLOR, group), toolButton("Delete", Tool.DELETE, group));
+    }
+
+    private RadioButton toolButton(String label, Tool value, ToggleGroup group) {
+        RadioButton button = new RadioButton(label);
+        button.setToggleGroup(group);
+        button.setOnAction(event -> button.setSelected(true));
+        button.selectedProperty().addListener((property, previous, selected) -> {
+            if (selected) {
+                tool = value;
+            }
+        });
+        return button;
+    }
+
+    private void press(MouseEvent event) {
+        if (!ready || event.getButton() != MouseButton.PRIMARY) {
+            return;
+        }
+        gestureTool = tool;
+        start = new Point2D(event.getX(), event.getY());
+        end = start;
+        if (gestureTool == Tool.DRAW) {
+            draft = new Shape(shapePicker.getValue(), start.getX(), start.getY(), start.getX(), start.getY(),
+                    CanvasRenderer.fromColor(colorPicker.getValue()));
+        } else {
+            selectedId = board.findShape(start.getX(), start.getY()).orElse(null);
+        }
+    }
+
+    private void drag(MouseEvent event) {
+        if (gestureTool == Tool.DRAW || gestureTool == Tool.MOVE) {
+            end = new Point2D(event.getX(), event.getY());
+            redraw();
+        }
+    }
+
+    private void release(MouseEvent event) {
+        if (gestureTool == null || event.getButton() != MouseButton.PRIMARY) {
+            return;
+        }
+        end = new Point2D(event.getX(), event.getY());
+        CanvasCommand command = finishGesture();
+        resetGesture();
+        if (command == null || !connection.send(command)) {
+            redraw();
+        }
+    }
+
+    private CanvasCommand finishGesture() {
+        if (gestureTool == Tool.DRAW) {
+            return new CanvasCommand.Draw(UUID.randomUUID(), draft.withEndpoint(end.getX(), end.getY()));
+        }
+        if (selectedId == null) {
+            return null;
+        }
+        return switch (gestureTool) {
+            case MOVE -> new CanvasCommand.Move(selectedId, end.getX() - start.getX(), end.getY() - start.getY());
+            case RECOLOR -> new CanvasCommand.Recolor(selectedId, CanvasRenderer.fromColor(colorPicker.getValue()));
+            case DELETE -> new CanvasCommand.Delete(selectedId);
+            case DRAW -> throw new IllegalStateException("Draw gestures have no selected shape.");
+        };
+    }
+
+    private void resetGesture() {
+        gestureTool = null;
+        draft = null;
+        selectedId = null;
+    }
+
+    private void apply(CanvasCommand command) {
+        board.apply(command);
+        if (command instanceof CanvasCommand.Delete && command.id().equals(selectedId)) {
+            resetGesture();
+        }
+        if (ready) {
+            redraw();
+        }
+    }
+
+    private void redraw() {
+        renderer.clear();
+        board.forEach((id, shape) -> {
+            if (gestureTool == Tool.MOVE && id.equals(selectedId)) {
+                renderer.draw(shape.moved(end.getX() - start.getX(), end.getY() - start.getY()));
+            } else {
+                renderer.draw(shape);
+            }
+        });
+        if (draft != null) {
+            renderer.draw(draft.withEndpoint(end.getX(), end.getY()));
+        }
+    }
+
+    private void setConnected(boolean connected) {
+        ready = connected;
+        tools.setDisable(!connected);
+    }
+
+    @Override
+    public void close() {
+        connection.close();
+    }
+}
