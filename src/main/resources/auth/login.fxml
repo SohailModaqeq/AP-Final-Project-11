@@ -6,16 +6,15 @@
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.TextField?>
-<?import javafx.scene.layout.AnchorPane?>
+<?import javafx.scene.layout.VBox?>
 
-<AnchorPane prefHeight="245.0" prefWidth="268.0" xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/23.0.1" fx:controller="client.auth.LoginController">
-    <TextField fx:id="usernameField" layoutX="50" layoutY="50" promptText="Username" />
-    <PasswordField fx:id="passwordField" layoutX="50" layoutY="100" promptText="Password" />
-    <Button contentDisplay="CENTER" layoutX="102.0" layoutY="147.0" onAction="#handleLogin" text="Login" textFill="#100f0f">
-      <opaqueInsets>
-         <Insets />
-      </opaqueInsets></Button>
-   <Hyperlink layoutX="62.0" layoutY="195.0" onAction="#goToSignUp" text="don't have an account" />
-   <Label layoutX="50.0" layoutY="82.0" text="Password" />
-   <Label layoutX="48.0" layoutY="33.0" text="Username" />
-</AnchorPane>
+<VBox fx:id="form" prefWidth="270" spacing="8" xmlns="http://javafx.com/javafx/23.0.1"
+      xmlns:fx="http://javafx.com/fxml/1">
+    <padding><Insets top="20" right="24" bottom="20" left="24"/></padding>
+    <Label text="Username" labelFor="${usernameField}"/>
+    <TextField fx:id="usernameField"/>
+    <Label text="Password" labelFor="${passwordField}"/>
+    <PasswordField fx:id="passwordField"/>
+    <Button text="Login" onAction="#login" defaultButton="true"/>
+    <Hyperlink text="Create an account" onAction="#showRegistration"/>
+</VBox>

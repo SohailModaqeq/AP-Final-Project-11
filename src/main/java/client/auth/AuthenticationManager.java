@@ -1,106 +1,116 @@
 package client.auth;
 
-import java.io.*;
-import java.util.HashMap;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
+public final class AuthenticationManager {
+    private static final ReentrantLock PROCESS_LOCK = new ReentrantLock();
 
-/**
- * Manages user authentication by providing functionality for
- * registration, login, and user persistence using file storage.
- * This class uses hashed passwords to enhance security.
- */
-public class AuthenticationManager {
-    private final Map<String, User> users = new HashMap<>();
-    private final File userFile;
+    private final Path userFile;
+    private final Path legacyFile;
 
-    /**
-     * Constructs an AuthenticationManager with a specified user file.
-     * If the file exists, it loads users from the file; otherwise, it creates a new one.
-     *
-     * @param fileName the name of the file used for storing user data.
-     */
-    public AuthenticationManager(String fileName) {
-        userFile = new File(fileName);
-        loadUsersFromFile();
+    public AuthenticationManager(Path userFile, Path legacyFile) {
+        this.userFile = userFile.toAbsolutePath().normalize();
+        this.legacyFile = legacyFile.toAbsolutePath().normalize();
     }
 
-    /**
-     * Registers a new user with a username and password.
-     * Hashes the password before storing it.
-     *
-     * @param username the unique username for the user.
-     * @param password the plaintext password for the user.
-     * @return {@code true} if registration is successful; {@code false} if the username already exists.
-     */
-    public boolean register(String username, String password) {
-        if (users.containsKey(username)) {
-            return false;
+    public boolean register(String username, String password) throws IOException {
+        if (username.isBlank() || username.indexOf(':') >= 0 || username.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Enter a username without colons or control characters.");
+        }
+        if (password.isEmpty()) {
+            throw new IllegalArgumentException("Enter a password.");
         }
 
-        String hashedPassword = hashPassword(password);
-        User user = new User(username, hashedPassword);
-        users.put(username, user);
-        saveUsersToFile();
-        return true;
-    }
-
-    /**
-     * Logs in a user by verifying the username and password.
-     *
-     * @param username the username of the user attempting to log in.
-     * @param password the plaintext password provided by the user.
-     * @return {@code true} if the login credentials are valid; {@code false} otherwise.
-     */
-    public boolean login(String username, String password) {
-        User user = users.get(username);
-        if (user == null) {return false;}
-        String hashedPassword = user.getPassword();
-        return hashedPassword.equals(user.getPassword());
-    }
-
-    /**
-     * Hashes a given plaintext password to improve security.
-     *
-     * @param password the plaintext password to hash.
-     * @return a hashed representation of the password.
-     */
-    private String hashPassword(String password) {
-        return Integer.toHexString(password.hashCode());
-    }
-
-    /**
-     * Loads user data from the file into memory.
-     * If the file does not exist, a new file is created.
-     */
-    private void loadUsersFromFile() {
-        if (!userFile.exists()) {
-            System.out.println("User file does not exist. Creating a new one.");
-            return;
-        }
-
-        try (BufferedReader reader = new BufferedReader(new FileReader(userFile))) {
-            String line;
-            while ((line = reader.readLine()) != null){
-                User user = User.deserialize(line);
-                users.put(user.getUsername(), user);
+        return withAccounts(accounts -> {
+            if (accounts.containsKey(username)) {
+                return false;
             }
-        } catch (IOException e) {
-            System.err.println("Error loading users from file: " + e.getMessage());
+            accounts.put(username, PasswordHash.create(password));
+            save(accounts);
+            return true;
+        });
+    }
+
+    public boolean login(String username, String password) throws IOException {
+        return withAccounts(accounts -> {
+            String stored = accounts.get(username);
+            if (stored == null || !PasswordHash.matches(password, stored)) {
+                return false;
+            }
+            if (PasswordHash.isLegacy(stored)) {
+                accounts.put(username, PasswordHash.create(password));
+                save(accounts);
+            }
+            return true;
+        });
+    }
+
+    private boolean withAccounts(AccountAction action) throws IOException {
+        Files.createDirectories(userFile.getParent());
+        Path lockFile = userFile.resolveSibling(userFile.getFileName() + ".lock");
+
+        // The JVM lock prevents overlapping file locks across controllers in the same process.
+        PROCESS_LOCK.lock();
+        try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             FileLock ignored = channel.lock()) {
+            return action.apply(load());
+        } finally {
+            PROCESS_LOCK.unlock();
         }
     }
 
-    /**
-     * Saves the new users' data to the file.
-     */
-    private void saveUsersToFile() {
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(userFile))){
-            for (User user : users.values()) {
-                writer.write(user.serialize());
-                writer.newLine();
-            }
-        } catch (IOException e) {
-            System.err.println("Error saving users to file: " + e.getMessage());
+    private Map<String, String> load() throws IOException {
+        Path source = Files.notExists(userFile) ? legacyFile : userFile;
+        Map<String, String> accounts = new LinkedHashMap<>();
+        if (Files.notExists(source)) {
+            return accounts;
         }
+
+        try (BufferedReader reader = Files.newBufferedReader(source)) {
+            for (String line; (line = reader.readLine()) != null; ) {
+                if (line.isBlank()) {
+                    continue;
+                }
+                int separator = line.indexOf(':');
+                if (separator < 0 || separator == line.length() - 1) {
+                    throw new IOException("Invalid entry in the local account store.");
+                }
+                accounts.put(line.substring(0, separator), line.substring(separator + 1));
+            }
+        }
+        return accounts;
+    }
+
+    private void save(Map<String, String> accounts) throws IOException {
+        Path temporaryFile = Files.createTempFile(userFile.getParent(), "accounts-", ".tmp");
+        try {
+            try (BufferedWriter writer = Files.newBufferedWriter(temporaryFile)) {
+                for (Map.Entry<String, String> account : accounts.entrySet()) {
+                    writer.write(account.getKey());
+                    writer.write(':');
+                    writer.write(account.getValue());
+                    writer.newLine();
+                }
+            }
+            Files.move(temporaryFile, userFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporaryFile);
+        }
+    }
+
+    @FunctionalInterface
+    private interface AccountAction {
+        boolean apply(Map<String, String> accounts) throws IOException;
     }
 }

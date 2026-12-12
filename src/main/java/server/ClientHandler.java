@@ -1,75 +1,91 @@
 package server;
 
+import protocol.CanvasProtocol;
+
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.PrintWriter;
+import java.io.OutputStreamWriter;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 
-/**
- * The {@code ClientHandler} class represents a thread that handles communication between the server and a single client.
- * It listens for messages from the client, processes them, and broadcasts updates to other connected clients via the server.
- */
-public class ClientHandler extends Thread {
-    private Socket socket;
-    private BufferedReader in;
-    private PrintWriter out;
-    private CanvasServer server;
+final class ClientHandler implements Runnable {
+    private static final System.Logger LOG = System.getLogger(ClientHandler.class.getName());
+    private static final int MAX_PENDING_BATCHES = 256;
 
-    /**
-     * Constructs a new {@code ClientHandler}.
-     *
-     * @param socket the {@code Socket} associated with the client connection.
-     * @param server the {@code CanvasServer} managing this client.
-     */
-    public ClientHandler(Socket socket, CanvasServer server) {
+    private final Socket socket;
+    private final CanvasServer server;
+    private final BlockingQueue<List<String>> outgoing = new ArrayBlockingQueue<>(MAX_PENDING_BATCHES);
+
+    ClientHandler(Socket socket, CanvasServer server) {
         this.socket = socket;
         this.server = server;
     }
 
-    /**
-     * Sends a message to the connected client.
-     *
-     * @param msg the message to send.
-     */
-    public void send(String msg) {
-        out.println(msg);
+    boolean enqueue(List<String> batch) {
+        return !socket.isClosed() && outgoing.offer(batch);
     }
 
-    /**
-     * The main logic of the client handler. This method initializes communication streams, handles incoming
-     * client messages, and ensures the client's updates are synchronized across all connected clients.
-     */
     @Override
     public void run() {
-        try{
-            System.out.println("Client connected.");
-            // Initialize input and output streams
-            in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-            out = new PrintWriter(socket.getOutputStream(), true);
-            // Send the current canvas state to the newly connected client
-            if (server.getCanvasManager().getCanvasState() != null){
-                for (String line : server.getCanvasManager().getCurrentCanvasState()){
-                    System.out.println("Sending initial state to new client: " + line);
-                    send(line);
-                }
-            }
+        Thread writerThread = null;
+        try (socket) {
+            socket.setTcpNoDelay(true);
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            BufferedWriter writer = new BufferedWriter(
+                    new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
 
-            String line;
-            // The loop to listen to clients as long as the server is ruuning
-            while ((line = in.readLine()) != null) {
-                System.out.println("Received from client: " + line);
-                server.getCanvasManager().processClientStep(line); // Update the canvas state
-                server.broadcast(line);
+            if (!server.join(this)) {
+                return;
             }
-            System.out.println("client disconnected.");
-            // Clean up and remove the client from the server's list
-            server.removeCommunicator(this);
-            out.close();
-            in.close();
+            writerThread = Thread.startVirtualThread(() -> writeUpdates(writer));
+            readEdits(reader);
+        } catch (IOException exception) {
+            LOG.log(System.Logger.Level.DEBUG, "Canvas client connection ended.", exception);
+        } finally {
+            if (writerThread != null) {
+                writerThread.interrupt();
+            }
+            server.leave(this);
+        }
+    }
+
+    private void readEdits(BufferedReader reader) throws IOException {
+        for (String line; (line = CanvasProtocol.readLine(reader)) != null; ) {
+            try {
+                server.apply(this, CanvasProtocol.decode(line));
+            } catch (IllegalArgumentException exception) {
+                LOG.log(System.Logger.Level.DEBUG, "Rejected canvas command: {0}", exception.getMessage());
+            }
+        }
+    }
+
+    private void writeUpdates(BufferedWriter writer) {
+        try {
+            while (!socket.isClosed()) {
+                for (String line : outgoing.take()) {
+                    CanvasProtocol.writeLine(writer, line);
+                }
+                writer.flush();
+            }
+        } catch (IOException exception) {
+            LOG.log(System.Logger.Level.DEBUG, "Could not send canvas updates.", exception);
+            close();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    void close() {
+        try {
             socket.close();
-        } catch (IOException e) {
-            e.printStackTrace();
+        } catch (IOException exception) {
+            LOG.log(System.Logger.Level.DEBUG, "Could not close canvas client socket.", exception);
         }
     }
 }
