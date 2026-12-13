@@ -1,7 +1,7 @@
 package client;
 
+import auth.AuthenticationManager;
 import client.auth.AuthController;
-import client.auth.AuthenticationManager;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;

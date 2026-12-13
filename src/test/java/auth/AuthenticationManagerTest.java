@@ -1,4 +1,4 @@
-package client.auth;
+package auth;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

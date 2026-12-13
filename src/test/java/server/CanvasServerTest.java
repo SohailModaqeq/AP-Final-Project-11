@@ -1,10 +1,12 @@
 package server;
 
+import auth.AuthenticationManager;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 
@@ -16,6 +18,9 @@ import java.io.OutputStreamWriter;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -25,8 +30,27 @@ import java.util.concurrent.FutureTask;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CanvasServerTest {
+    @Test
+    void registersOneAccountOnTheServer(@TempDir Path directory) throws IOException {
+        Path accountFile = directory.resolve("server-users.txt");
+        AccountRegistration registration = new AccountRegistration(new AuthenticationManager(accountFile));
+        String username = "sahar";
+        String password = "رمز پیشنهادی";
+        Base64.Encoder encoder = Base64.getEncoder();
+        String request = "register " + encoder.encodeToString(username.getBytes(UTF_8))
+                + " " + encoder.encodeToString(password.getBytes(UTF_8));
+
+        assertEquals("registration INVALID_INPUT", registration.reply("register ?? ??", true));
+        assertEquals("registration TLS_REQUIRED", registration.reply(request, false));
+        assertTrue(Files.notExists(accountFile));
+        assertEquals("registration CREATED", registration.reply(request, true));
+        assertEquals("registration USERNAME_TAKEN", registration.reply(request, true));
+        assertTrue(new AuthenticationManager(accountFile).login(username, password));
+    }
+
     @Test
     @Timeout(10)
     void keepsClientsInOrderAndInitializesLateJoiners() throws Exception {
@@ -43,6 +67,9 @@ class CanvasServerTest {
                  Peer second = new Peer(loopback, listener.getLocalPort())) {
                 assertEquals(CanvasProtocol.READY, first.readLine());
                 assertEquals(CanvasProtocol.READY, second.readLine());
+
+                first.sendLine("register");
+                assertEquals("registration TLS_REQUIRED", first.readLine());
 
                 Shape circle = new Shape(ShapeType.CIRCLE, 50, 50, 30, 25, 0x000000FF);
                 Shape rectangle = new Shape(ShapeType.RECTANGLE, 65.5, 57, 55, 13, 0xFF0000FF);

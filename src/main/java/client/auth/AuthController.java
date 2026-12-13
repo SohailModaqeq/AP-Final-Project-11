@@ -1,5 +1,6 @@
 package client.auth;
 
+import auth.AuthenticationManager;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;

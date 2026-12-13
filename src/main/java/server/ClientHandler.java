@@ -3,6 +3,7 @@ package server;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 
+import javax.net.ssl.SSLSocket;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -20,11 +21,13 @@ final class ClientHandler implements Runnable {
 
     private final Socket socket;
     private final CanvasServer server;
+    private final AccountRegistration registration;
     private final BlockingQueue<List<String>> outgoing = new ArrayBlockingQueue<>(MAX_PENDING_BATCHES);
 
-    ClientHandler(Socket socket, CanvasServer server) {
+    ClientHandler(Socket socket, CanvasServer server, AccountRegistration registration) {
         this.socket = socket;
         this.server = server;
+        this.registration = registration;
     }
 
     boolean enqueue(List<String> batch) {
@@ -32,7 +35,11 @@ final class ClientHandler implements Runnable {
     }
 
     void sendEditError(EditError error) {
-        if (!enqueue(List.of(CanvasProtocol.encodeEditError(error)))) {
+        sendReply(CanvasProtocol.encodeEditError(error));
+    }
+
+    private void sendReply(String message) {
+        if (!enqueue(List.of(message))) {
             close();
         }
     }
@@ -64,6 +71,10 @@ final class ClientHandler implements Runnable {
 
     private void readEdits(BufferedReader reader) throws IOException {
         for (String line; (line = CanvasProtocol.readLine(reader)) != null; ) {
+            if (AccountRegistration.accepts(line)) {
+                sendReply(registration.reply(line, socket instanceof SSLSocket));
+                continue;
+            }
             try {
                 server.apply(this, CanvasProtocol.decode(line));
             } catch (IllegalArgumentException exception) {

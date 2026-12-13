@@ -1,15 +1,19 @@
 package server;
 
+import auth.AuthenticationManager;
 import model.CanvasBoard;
 import model.CanvasCommand;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 
+import javax.net.ServerSocketFactory;
+import javax.net.ssl.SSLServerSocketFactory;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -19,18 +23,21 @@ public final class CanvasServer implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(CanvasServer.class.getName());
 
     private final ServerSocket listener;
+    private final AccountRegistration registration;
     private final CanvasBoard board = new CanvasBoard();
     private final Set<ClientHandler> clients = new HashSet<>();
 
     public CanvasServer(ServerSocket listener) {
         this.listener = listener;
+        this.registration = new AccountRegistration(
+                new AuthenticationManager(Path.of(".collabcanvas", "server-users.txt")));
     }
 
     public void serve() throws IOException {
         while (!listener.isClosed()) {
             try {
                 Socket socket = listener.accept();
-                Thread.startVirtualThread(new ClientHandler(socket, this));
+                Thread.startVirtualThread(new ClientHandler(socket, this, registration));
             } catch (SocketException exception) {
                 if (!listener.isClosed()) {
                     throw exception;
@@ -95,7 +102,13 @@ public final class CanvasServer implements AutoCloseable {
         }
         int port = args.length >= 1 ? Integer.parseInt(args[0]) : 8080;
         InetAddress address = InetAddress.getByName(args.length == 2 ? args[1] : "127.0.0.1");
-        try (CanvasServer server = new CanvasServer(new ServerSocket(port, 50, address))) {
+        boolean tlsEnabled = Boolean.getBoolean("canvas.tls");
+        if (tlsEnabled && System.getProperty("javax.net.ssl.keyStore", "").isBlank()) {
+            throw new IllegalArgumentException("Set javax.net.ssl.keyStore to the server's TLS key store.");
+        }
+        ServerSocketFactory sockets = tlsEnabled ? SSLServerSocketFactory.getDefault()
+                : ServerSocketFactory.getDefault();
+        try (CanvasServer server = new CanvasServer(sockets.createServerSocket(port, 50, address))) {
             LOG.log(System.Logger.Level.INFO, "Canvas server listening on {0}", server.listener.getLocalSocketAddress());
             server.serve();
         }
