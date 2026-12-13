@@ -16,6 +16,8 @@
         <junit.version>5.10.2</junit.version>
         <canvas.host>localhost</canvas.host>
         <canvas.port>8080</canvas.port>
+        <canvas.trustStore>.collabcanvas/trust.p12</canvas.trustStore>
+        <canvas.trustStorePassword>changeit</canvas.trustStorePassword>
     </properties>
 
     <dependencies>
@@ -59,6 +61,8 @@
                     <options>
                         <option>-Dcanvas.host=${canvas.host}</option>
                         <option>-Dcanvas.port=${canvas.port}</option>
+                        <option>-Djavax.net.ssl.trustStore=${canvas.trustStore}</option>
+                        <option>-Djavax.net.ssl.trustStorePassword=${canvas.trustStorePassword}</option>
                     </options>
                 </configuration>
             </plugin>

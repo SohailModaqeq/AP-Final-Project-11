@@ -16,7 +16,7 @@ import java.util.UUID;
 public final class CanvasProtocol {
     public static final String READY = "ready";
     private static final String EDIT_ERROR_PREFIX = "error ";
-    private static final int MAX_LINE_LENGTH = 512;
+    static final int MAX_LINE_LENGTH = 512;
 
     public enum EditError {
         INVALID_COMMAND("This edit contains invalid data."),

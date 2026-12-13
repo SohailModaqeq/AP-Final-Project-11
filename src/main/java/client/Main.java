@@ -1,19 +1,13 @@
 package client;
 
-import auth.AuthenticationManager;
-import client.auth.AuthController;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 
 import java.io.IOException;
-import java.nio.file.Path;
 
 public final class Main extends Application {
-    private final AuthenticationManager accounts =
-            new AuthenticationManager(Path.of(".collabcanvas", "users.txt"), Path.of("users.txt"));
-
     private Stage stage;
     private CanvasView canvas;
     private String host;
@@ -42,7 +36,7 @@ public final class Main extends Application {
 
     private void showAuthForm(String resource, String title) {
         FXMLLoader loader = new FXMLLoader(Main.class.getResource(resource));
-        loader.setController(new AuthController(accounts, this::showCanvas, this::showLogin, this::showRegistration));
+        loader.setController(new AuthController(host, port, this::showCanvas, this::showLogin, this::showRegistration));
         try {
             stage.setScene(new Scene(loader.load()));
         } catch (IOException exception) {
@@ -52,8 +46,8 @@ public final class Main extends Application {
         stage.sizeToScene();
     }
 
-    private void showCanvas() {
-        canvas = new CanvasView();
+    private void showCanvas(CanvasConnection connection) {
+        canvas = new CanvasView(connection);
         stage.setScene(new Scene(canvas));
         stage.setTitle("Nagashi");
         stage.sizeToScene();

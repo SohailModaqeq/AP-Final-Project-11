@@ -1,6 +1,5 @@
-package client.auth;
+package client;
 
-import auth.AuthenticationManager;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
@@ -8,13 +7,16 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.Pane;
 
+import javax.net.ssl.SSLException;
 import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 
 public final class AuthController {
     private static final System.Logger LOG = System.getLogger(AuthController.class.getName());
 
-    private final AuthenticationManager accounts;
-    private final Runnable openCanvas;
+    private final String host;
+    private final int port;
+    private final Consumer<CanvasConnection> openCanvas;
     private final Runnable openLogin;
     private final Runnable openRegistration;
 
@@ -23,9 +25,10 @@ public final class AuthController {
     @FXML private PasswordField passwordField;
     @FXML private PasswordField confirmPasswordField;
 
-    public AuthController(AuthenticationManager accounts, Runnable openCanvas, Runnable openLogin,
-                          Runnable openRegistration) {
-        this.accounts = accounts;
+    AuthController(String host, int port, Consumer<CanvasConnection> openCanvas, Runnable openLogin,
+                   Runnable openRegistration) {
+        this.host = host;
+        this.port = port;
         this.openCanvas = openCanvas;
         this.openLogin = openLogin;
         this.openRegistration = openRegistration;
@@ -35,7 +38,13 @@ public final class AuthController {
     private void login() {
         String username = usernameField.getText();
         String password = passwordField.getText();
-        submit(() -> accounts.login(username, password), openCanvas, "Invalid username or password.");
+        submit(() -> CanvasConnection.login(host, port, username, password), connection -> {
+            if (form.getScene().getWindow().isShowing()) {
+                openCanvas.accept(connection);
+            } else {
+                connection.close();
+            }
+        });
     }
 
     @FXML
@@ -46,7 +55,10 @@ public final class AuthController {
             showError("Passwords do not match.");
             return;
         }
-        submit(() -> accounts.register(username, password), openLogin, "That username already exists.");
+        submit(() -> {
+            CanvasConnection.register(host, port, username, password);
+            return null;
+        }, ignored -> openLogin.run());
     }
 
     @FXML
@@ -59,30 +71,28 @@ public final class AuthController {
         openRegistration.run();
     }
 
-    private void submit(Callable<Boolean> action, Runnable onSuccess, String failureMessage) {
+    private <T> void submit(Callable<T> action, Consumer<T> onSuccess) {
         form.setDisable(true);
-        Task<Boolean> task = new Task<>() {
+        Task<T> task = new Task<>() {
             @Override
-            protected Boolean call() throws Exception {
+            protected T call() throws Exception {
                 return action.call();
             }
         };
         task.setOnSucceeded(event -> {
             form.setDisable(false);
-            if (task.getValue()) {
-                onSuccess.run();
-            } else {
-                showError(failureMessage);
-            }
+            onSuccess.accept(task.getValue());
         });
         task.setOnFailed(event -> {
             form.setDisable(false);
             Throwable exception = task.getException();
             if (exception instanceof IllegalArgumentException) {
                 showError(exception.getMessage());
+            } else if (exception instanceof SSLException) {
+                showError("Could not establish a trusted TLS connection to the server.");
             } else {
-                LOG.log(System.Logger.Level.ERROR, "Local account operation failed.", exception);
-                showError("The local account store could not be accessed.");
+                LOG.log(System.Logger.Level.DEBUG, "Server account request failed.", exception);
+                showError("Could not complete the account request at " + host + ":" + port + ".");
             }
         });
         Thread.startVirtualThread(task);

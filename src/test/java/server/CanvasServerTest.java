@@ -4,28 +4,35 @@ import auth.AuthenticationManager;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import protocol.AccountProtocol;
+import protocol.AccountProtocol.Result;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Base64;
+import java.security.KeyStore;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,43 +40,73 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CanvasServerTest {
-    @Test
-    void registersOneAccountOnTheServer(@TempDir Path directory) throws IOException {
-        Path accountFile = directory.resolve("server-users.txt");
-        AccountRegistration registration = new AccountRegistration(new AuthenticationManager(accountFile));
-        String username = "sahar";
-        String password = "رمز پیشنهادی";
-        Base64.Encoder encoder = Base64.getEncoder();
-        String request = "register " + encoder.encodeToString(username.getBytes(UTF_8))
-                + " " + encoder.encodeToString(password.getBytes(UTF_8));
+    private static final String USERNAME = "sahar";
+    private static final String PASSWORD = "رمز پیشنهادی";
+    private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
+    private static SSLContext serverTls;
+    private static SSLContext clientTls;
 
-        assertEquals("registration INVALID_INPUT", registration.reply("register ?? ??", true));
-        assertEquals("registration TLS_REQUIRED", registration.reply(request, false));
-        assertTrue(Files.notExists(accountFile));
-        assertEquals("registration CREATED", registration.reply(request, true));
-        assertEquals("registration USERNAME_TAKEN", registration.reply(request, true));
-        assertTrue(new AuthenticationManager(accountFile).login(username, password));
+    @BeforeAll
+    static void configureTls(@TempDir Path directory) throws Exception {
+        Path storeFile = directory.resolve("test-identity.p12");
+        String storePassword = "test-only";
+        String keytool = System.getProperty("os.name").startsWith("Windows") ? "keytool.exe" : "keytool";
+        Process generate = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", keytool).toString(),
+                "-genkeypair", "-alias", "test-canvas", "-keyalg", "EC", "-dname", "CN=localhost",
+                "-ext", "SAN=ip:" + LOOPBACK.getHostAddress(), "-validity", "2",
+                "-keystore", storeFile.toString(), "-storepass", storePassword)
+                .redirectErrorStream(true).start();
+        if (!generate.waitFor(15, TimeUnit.SECONDS)) {
+            generate.destroyForcibly();
+            throw new IOException("Timed out creating the test TLS identity.");
+        }
+        assertEquals(0, generate.exitValue(), new String(generate.getInputStream().readAllBytes(), UTF_8));
+
+        KeyStore identity = KeyStore.getInstance(storeFile.toFile(), storePassword.toCharArray());
+        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keys.init(identity, storePassword.toCharArray());
+        serverTls = SSLContext.getInstance("TLS");
+        serverTls.init(keys.getKeyManagers(), null, null);
+
+        KeyStore trusted = KeyStore.getInstance(KeyStore.getDefaultType());
+        trusted.load(null);
+        trusted.setCertificateEntry("test-canvas", identity.getCertificate("test-canvas"));
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(trusted);
+        clientTls = SSLContext.getInstance("TLS");
+        clientTls.init(null, trust.getTrustManagers(), null);
     }
 
     @Test
-    @Timeout(10)
-    void keepsClientsInOrderAndInitializesLateJoiners() throws Exception {
-        InetAddress loopback = InetAddress.getLoopbackAddress();
-        try (ServerSocket listener = new ServerSocket(0, 10, loopback);
-             CanvasServer server = new CanvasServer(listener)) {
-            FutureTask<Void> serving = new FutureTask<>(() -> {
-                server.serve();
-                return null;
-            });
-            Thread.startVirtualThread(serving);
+    @Timeout(15)
+    void registersOneAccountOnTheServer(@TempDir Path directory) throws Exception {
+        Path accountFile = directory.resolve("server-users.txt");
+        AuthenticationManager accounts = new AuthenticationManager(accountFile);
+        try (SSLServerSocket listener = listen(); CanvasServer server = new CanvasServer(listener, accounts)) {
+            serve(server);
+            assertAccountReplyAndClose(listener, "register ?? ??", Result.INVALID_INPUT);
+            assertTrue(Files.notExists(accountFile));
+            String request = AccountProtocol.request(true, USERNAME, PASSWORD);
+            assertAccountReplyAndClose(listener, request, Result.CREATED);
+            assertAccountReplyAndClose(listener, request, Result.USERNAME_TAKEN);
+            assertTrue(new AuthenticationManager(accountFile).login(USERNAME, PASSWORD));
+        }
+    }
 
-            try (Peer first = new Peer(loopback, listener.getLocalPort());
-                 Peer second = new Peer(loopback, listener.getLocalPort())) {
+    @Test
+    @Timeout(15)
+    void synchronizesOnlySignedInClients(@TempDir Path directory) throws Exception {
+        AuthenticationManager accounts = new AuthenticationManager(directory.resolve("server-users.txt"));
+        assertTrue(accounts.register(USERNAME, PASSWORD));
+        try (SSLServerSocket listener = listen(); CanvasServer server = new CanvasServer(listener, accounts)) {
+            FutureTask<Void> serving = serve(server);
+
+            try (Peer first = new Peer(listener.getLocalPort());
+                 Peer second = new Peer(listener.getLocalPort())) {
+                first.signIn();
+                second.signIn();
                 assertEquals(CanvasProtocol.READY, first.readLine());
                 assertEquals(CanvasProtocol.READY, second.readLine());
-
-                first.sendLine("register");
-                assertEquals("registration TLS_REQUIRED", first.readLine());
 
                 Shape circle = new Shape(ShapeType.CIRCLE, 50, 50, 30, 25, 0x000000FF);
                 Shape rectangle = new Shape(ShapeType.RECTANGLE, 65.5, 57, 55, 13, 0xFF0000FF);
@@ -81,6 +118,10 @@ class CanvasServerTest {
                 List<CanvasCommand> drawOrder = List.of(first.readCommand(), first.readCommand());
                 assertEquals(Set.of(firstDraw, secondDraw), Set.copyOf(drawOrder));
                 assertEquals(drawOrder, List.of(second.readCommand(), second.readCommand()));
+                assertAccountReplyAndClose(listener, AccountProtocol.request(false, USERNAME, "wrong"),
+                        Result.INVALID_CREDENTIALS);
+                assertAccountReplyAndClose(listener, CanvasProtocol.encode(new CanvasCommand.Delete(firstDraw.id())),
+                        Result.SIGN_IN_REQUIRED);
 
                 CanvasCommand.Move move = new CanvasCommand.Move(firstDraw.id(), 3.5, -12.25);
                 CanvasCommand.Recolor recolor = new CanvasCommand.Recolor(firstDraw.id(), 0x12345678);
@@ -100,7 +141,8 @@ class CanvasServerTest {
                 List<CanvasCommand> snapshot = drawOrder.stream()
                         .map(command -> command.equals(firstDraw) ? updatedDraw : command)
                         .toList();
-                try (Peer late = new Peer(loopback, listener.getLocalPort())) {
+                try (Peer late = new Peer(listener.getLocalPort())) {
+                    late.signIn();
                     CanvasCommand.Delete delete = new CanvasCommand.Delete(secondDraw.id());
                     assertEquals(snapshot, List.of(late.readCommand(), late.readCommand()));
                     second.send(delete);
@@ -125,16 +167,46 @@ class CanvasServerTest {
         }
     }
 
+    private static SSLServerSocket listen() throws IOException {
+        return (SSLServerSocket) serverTls.getServerSocketFactory().createServerSocket(0, 10, LOOPBACK);
+    }
+
+    private static FutureTask<Void> serve(CanvasServer server) {
+        FutureTask<Void> serving = new FutureTask<>(() -> {
+            server.serve();
+            return null;
+        });
+        Thread.startVirtualThread(serving);
+        return serving;
+    }
+
+    private static void assertAccountReplyAndClose(SSLServerSocket listener, String request, Result result)
+            throws IOException {
+        try (Peer peer = new Peer(listener.getLocalPort())) {
+            peer.sendLine(request);
+            assertEquals(result, AccountProtocol.readReply(peer.readLine()));
+            assertNull(peer.readLine());
+        }
+    }
+
     private static final class Peer implements AutoCloseable {
-        private final Socket socket;
+        private final SSLSocket socket;
         private final BufferedReader reader;
         private final BufferedWriter writer;
 
-        Peer(InetAddress host, int port) throws IOException {
-            socket = new Socket(host, port);
-            socket.setSoTimeout(2_000);
+        Peer(int port) throws IOException {
+            socket = (SSLSocket) clientTls.getSocketFactory().createSocket(LOOPBACK.getHostAddress(), port);
+            socket.setSoTimeout(4_000);
+            var parameters = socket.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            socket.setSSLParameters(parameters);
             reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), UTF_8));
             writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), UTF_8));
+        }
+
+        void signIn() throws IOException {
+            sendLine(AccountProtocol.request(false, USERNAME, PASSWORD));
+            assertEquals(Result.SIGNED_IN, AccountProtocol.readReply(readLine()));
         }
 
         void send(CanvasCommand command) throws IOException {

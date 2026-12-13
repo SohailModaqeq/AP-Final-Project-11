@@ -1,5 +1,7 @@
 package server;
 
+import protocol.AccountProtocol;
+import protocol.AccountProtocol.Result;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 
@@ -9,7 +11,6 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
-import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -18,16 +19,17 @@ import java.util.concurrent.BlockingQueue;
 final class ClientHandler implements Runnable {
     private static final System.Logger LOG = System.getLogger(ClientHandler.class.getName());
     private static final int MAX_PENDING_BATCHES = 256;
+    private static final int SIGN_IN_TIMEOUT_MS = 10_000;
 
-    private final Socket socket;
+    private final SSLSocket socket;
     private final CanvasServer server;
-    private final AccountRegistration registration;
+    private final AccountAccess accounts;
     private final BlockingQueue<List<String>> outgoing = new ArrayBlockingQueue<>(MAX_PENDING_BATCHES);
 
-    ClientHandler(Socket socket, CanvasServer server, AccountRegistration registration) {
+    ClientHandler(SSLSocket socket, CanvasServer server, AccountAccess accounts) {
         this.socket = socket;
         this.server = server;
-        this.registration = registration;
+        this.accounts = accounts;
     }
 
     boolean enqueue(List<String> batch) {
@@ -49,14 +51,24 @@ final class ClientHandler implements Runnable {
         Thread writerThread = null;
         try (socket) {
             socket.setTcpNoDelay(true);
+            socket.setSoTimeout(SIGN_IN_TIMEOUT_MS);
+            socket.startHandshake();
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             BufferedWriter writer = new BufferedWriter(
                     new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
 
-            if (!server.join(this)) {
+            String request = CanvasProtocol.readLine(reader);
+            if (request == null) {
                 return;
             }
+            Result result = accounts.handle(request);
+            CanvasProtocol.writeLine(writer, AccountProtocol.reply(result));
+            writer.flush();
+            if (result != Result.SIGNED_IN || !server.join(this)) {
+                return;
+            }
+            socket.setSoTimeout(0);
             writerThread = Thread.startVirtualThread(() -> writeUpdates(writer));
             readEdits(reader);
         } catch (IOException exception) {
@@ -71,10 +83,6 @@ final class ClientHandler implements Runnable {
 
     private void readEdits(BufferedReader reader) throws IOException {
         for (String line; (line = CanvasProtocol.readLine(reader)) != null; ) {
-            if (AccountRegistration.accepts(line)) {
-                sendReply(registration.reply(line, socket instanceof SSLSocket));
-                continue;
-            }
             try {
                 server.apply(this, CanvasProtocol.decode(line));
             } catch (IllegalArgumentException exception) {

@@ -6,12 +6,11 @@ import model.CanvasCommand;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 
-import javax.net.ServerSocketFactory;
+import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLServerSocketFactory;
+import javax.net.ssl.SSLSocket;
 import java.io.IOException;
 import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.net.SocketException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,28 +21,37 @@ import java.util.Set;
 public final class CanvasServer implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(CanvasServer.class.getName());
 
-    private final ServerSocket listener;
-    private final AccountRegistration registration;
+    private final SSLServerSocket listener;
+    private final AccountAccess accounts;
     private final CanvasBoard board = new CanvasBoard();
+    private final Set<ClientHandler> connections = new HashSet<>();
     private final Set<ClientHandler> clients = new HashSet<>();
 
-    public CanvasServer(ServerSocket listener) {
+    CanvasServer(SSLServerSocket listener, AuthenticationManager accounts) {
         this.listener = listener;
-        this.registration = new AccountRegistration(
-                new AuthenticationManager(Path.of(".collabcanvas", "server-users.txt")));
+        this.accounts = new AccountAccess(accounts);
     }
 
     public void serve() throws IOException {
         while (!listener.isClosed()) {
             try {
-                Socket socket = listener.accept();
-                Thread.startVirtualThread(new ClientHandler(socket, this, registration));
+                startClient((SSLSocket) listener.accept());
             } catch (SocketException exception) {
                 if (!listener.isClosed()) {
                     throw exception;
                 }
             }
         }
+    }
+
+    private synchronized void startClient(SSLSocket socket) throws IOException {
+        if (listener.isClosed()) {
+            socket.close();
+            return;
+        }
+        ClientHandler client = new ClientHandler(socket, this, accounts);
+        connections.add(client);
+        Thread.startVirtualThread(client);
     }
 
     // Queue the complete snapshot before admitting the client to the live update stream.
@@ -84,6 +92,7 @@ public final class CanvasServer implements AutoCloseable {
 
     synchronized void leave(ClientHandler client) {
         clients.remove(client);
+        connections.remove(client);
     }
 
     @Override
@@ -91,7 +100,8 @@ public final class CanvasServer implements AutoCloseable {
         try {
             listener.close();
         } finally {
-            clients.forEach(ClientHandler::close);
+            connections.forEach(ClientHandler::close);
+            connections.clear();
             clients.clear();
         }
     }
@@ -102,13 +112,13 @@ public final class CanvasServer implements AutoCloseable {
         }
         int port = args.length >= 1 ? Integer.parseInt(args[0]) : 8080;
         InetAddress address = InetAddress.getByName(args.length == 2 ? args[1] : "127.0.0.1");
-        boolean tlsEnabled = Boolean.getBoolean("canvas.tls");
-        if (tlsEnabled && System.getProperty("javax.net.ssl.keyStore", "").isBlank()) {
+        if (System.getProperty("javax.net.ssl.keyStore", "").isBlank()) {
             throw new IllegalArgumentException("Set javax.net.ssl.keyStore to the server's TLS key store.");
         }
-        ServerSocketFactory sockets = tlsEnabled ? SSLServerSocketFactory.getDefault()
-                : ServerSocketFactory.getDefault();
-        try (CanvasServer server = new CanvasServer(sockets.createServerSocket(port, 50, address))) {
+        SSLServerSocket listener = (SSLServerSocket) SSLServerSocketFactory.getDefault()
+                .createServerSocket(port, 50, address);
+        AuthenticationManager accounts = new AuthenticationManager(Path.of(".collabcanvas", "server-users.txt"));
+        try (CanvasServer server = new CanvasServer(listener, accounts)) {
             LOG.log(System.Logger.Level.INFO, "Canvas server listening on {0}", server.listener.getLocalSocketAddress());
             server.serve();
         }

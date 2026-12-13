@@ -31,7 +31,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     private final Canvas canvas = new Canvas(800, 600);
     private final CanvasRenderer renderer = new CanvasRenderer(canvas);
     private final CanvasBoard board = new CanvasBoard();
-    private final CanvasConnection connection = new CanvasConnection();
+    private final CanvasConnection connection;
     private final ComboBox<ShapeType> shapePicker = new ComboBox<>();
     private final ColorPicker colorPicker = new ColorPicker(Color.BLACK);
     private final Label connectionStatus = new Label("Connecting to the canvas server…");
@@ -46,7 +46,8 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     private UUID selectedId;
     private boolean ready;
 
-    CanvasView() {
+    CanvasView(CanvasConnection connection) {
+        this.connection = connection;
         tools = buildTools();
         setTop(tools);
         setCenter(canvas);
@@ -65,7 +66,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     }
 
     void connect(String host, int port) {
-        connection.start(host, port,
+        connection.start(
                 command -> Platform.runLater(() -> apply(command)),
                 error -> Platform.runLater(() -> {
                     editError.setText("Edit rejected: " + error.message());
