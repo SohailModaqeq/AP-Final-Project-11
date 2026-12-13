@@ -4,6 +4,7 @@ import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
 import model.shapes.Stroke.Point;
+import model.shapes.TextLabel;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -27,10 +28,10 @@ public final class CanvasProtocol {
 
     public enum EditError {
         INVALID_COMMAND("This edit contains invalid data."),
-        SHAPE_NOT_FOUND("That shape is no longer on the canvas."),
-        NOT_SHAPE_AUTHOR("You can only delete shapes you drew."),
+        SHAPE_NOT_FOUND("That item is no longer on the canvas."),
+        NOT_SHAPE_AUTHOR("You can only delete items you created."),
         STROKE_IN_PROGRESS("Wait for the pen stroke to finish before editing it."),
-        DUPLICATE_SHAPE("A shape with this ID already exists.");
+        DUPLICATE_SHAPE("An item with this ID already exists.");
 
         private final String message;
 
@@ -89,6 +90,12 @@ public final class CanvasProtocol {
                         + " " + shape.x1() + " " + shape.y1() + " " + shape.x2() + " " + shape.y2()
                         + " " + HexFormat.of().toHexDigits(shape.rgba());
             }
+            case CanvasCommand.PlaceText place -> {
+                TextLabel label = place.label();
+                String encodedText = Base64.getEncoder().encodeToString(label.text().getBytes(StandardCharsets.UTF_8));
+                yield "place-text " + place.id() + " " + label.x() + " " + label.y()
+                        + " " + HexFormat.of().toHexDigits(label.rgba()) + " " + encodedText;
+            }
             case CanvasCommand.StartStroke start -> "stroke-start " + start.id() + " "
                     + HexFormat.of().toHexDigits(start.rgba()) + " " + start.point().x() + " " + start.point().y();
             case CanvasCommand.AppendStroke append -> {
@@ -115,6 +122,16 @@ public final class CanvasProtocol {
                 Shape shape = new Shape(type, Double.parseDouble(parts[3]), Double.parseDouble(parts[4]),
                         Double.parseDouble(parts[5]), Double.parseDouble(parts[6]), parseColor(parts[7]));
                 yield new CanvasCommand.Draw(parseId(parts[1]), shape);
+            }
+            case "place-text" -> {
+                requireSize(parts, 6);
+                try {
+                    TextLabel label = new TextLabel(Double.parseDouble(parts[2]), Double.parseDouble(parts[3]),
+                            AccountProtocol.decodeField(parts[5]), parseColor(parts[4]));
+                    yield new CanvasCommand.PlaceText(parseId(parts[1]), label);
+                } catch (CharacterCodingException exception) {
+                    throw new IllegalArgumentException("Canvas text is not valid UTF-8.", exception);
+                }
             }
             case "stroke-start" -> {
                 requireSize(parts, 5);
@@ -183,7 +200,7 @@ public final class CanvasProtocol {
     private static UUID parseId(String token) {
         UUID id = UUID.fromString(token);
         if (!id.toString().equalsIgnoreCase(token)) {
-            throw new IllegalArgumentException("Invalid shape ID.");
+            throw new IllegalArgumentException("Invalid canvas item ID.");
         }
         return id;
     }

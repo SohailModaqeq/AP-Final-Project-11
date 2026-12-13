@@ -7,12 +7,15 @@ import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
 import javafx.scene.canvas.Canvas;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.Separator;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.ToolBar;
 import javafx.scene.input.MouseButton;
@@ -22,6 +25,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.stage.Modality;
 import javafx.util.Duration;
 import model.CanvasBoard;
 import model.CanvasCommand;
@@ -29,6 +33,7 @@ import model.CanvasCommand.AppendStroke;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
 import model.shapes.Stroke.Point;
+import model.shapes.TextLabel;
 import protocol.CanvasProtocol.Presence;
 import protocol.CursorProtocol.Position;
 
@@ -39,7 +44,7 @@ import java.util.UUID;
 
 final class CanvasView extends BorderPane implements AutoCloseable {
     private enum Tool {
-        DRAW, PEN, MOVE, RECOLOR, DELETE
+        DRAW, PEN, TEXT, MOVE, RECOLOR, DELETE
     }
 
     private final Canvas canvas = new Canvas(800, 600);
@@ -174,8 +179,9 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         RadioButton draw = toolButton("Draw", Tool.DRAW, group);
         draw.setSelected(true);
         return new ToolBar(new Label("Shape:"), shapePicker, new Label("Color:"), colorPicker,
-                new Separator(), draw, toolButton("Pen", Tool.PEN, group), toolButton("Move", Tool.MOVE, group),
-                toolButton("Recolor", Tool.RECOLOR, group), toolButton("Delete", Tool.DELETE, group));
+                new Separator(), draw, toolButton("Pen", Tool.PEN, group), toolButton("Text", Tool.TEXT, group),
+                toolButton("Move", Tool.MOVE, group), toolButton("Recolor", Tool.RECOLOR, group),
+                toolButton("Delete", Tool.DELETE, group));
     }
 
     private RadioButton toolButton(String label, Tool value, ToggleGroup group) {
@@ -210,8 +216,8 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         if (gestureTool == Tool.DRAW) {
             draft = new Shape(shapePicker.getValue(), start.getX(), start.getY(), start.getX(), start.getY(),
                     CanvasRenderer.fromColor(colorPicker.getValue()));
-        } else {
-            selectedId = board.findShape(start.getX(), start.getY()).orElse(null);
+        } else if (gestureTool != Tool.TEXT) {
+            selectedId = board.findItem(item -> renderer.contains(item, start.getX(), start.getY())).orElse(null);
         }
     }
 
@@ -236,6 +242,14 @@ final class CanvasView extends BorderPane implements AutoCloseable {
             resetGesture();
             return;
         }
+        if (gestureTool == Tool.TEXT) {
+            Point2D anchor = start;
+            resetGesture();
+            if (event.isStillSincePress()) {
+                placeText(anchor);
+            }
+            return;
+        }
         end = new Point2D(event.getX(), event.getY());
         CanvasCommand command = finishGesture();
         resetGesture();
@@ -255,8 +269,34 @@ final class CanvasView extends BorderPane implements AutoCloseable {
             case MOVE -> new CanvasCommand.Move(selectedId, end.getX() - start.getX(), end.getY() - start.getY());
             case RECOLOR -> new CanvasCommand.Recolor(selectedId, CanvasRenderer.fromColor(colorPicker.getValue()));
             case DELETE -> new CanvasCommand.Delete(selectedId);
-            case DRAW, PEN -> throw new IllegalStateException("Drawing gestures have no selected shape.");
+            case DRAW, PEN, TEXT -> throw new IllegalStateException("Drawing gestures have no selected item.");
         };
+    }
+
+    private void placeText(Point2D anchor) {
+        int rgba = CanvasRenderer.fromColor(colorPicker.getValue());
+        TextInputDialog dialog = new TextInputDialog();
+        dialog.initOwner(getScene().getWindow());
+        dialog.initModality(Modality.WINDOW_MODAL);
+        dialog.setTitle("Add text");
+        dialog.setHeaderText(null);
+        dialog.setContentText("Text");
+
+        Button add = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
+        add.setText("Add");
+        add.setDisable(true);
+        dialog.getEditor().textProperty().addListener((property, previous, text) -> {
+            try {
+                TextLabel.validateText(text);
+                dialog.setHeaderText(null);
+                add.setDisable(false);
+            } catch (IllegalArgumentException exception) {
+                dialog.setHeaderText(text.isEmpty() ? null : exception.getMessage());
+                add.setDisable(true);
+            }
+        });
+        dialog.showAndWait().filter(text -> ready).ifPresent(text -> connection.send(
+                new CanvasCommand.PlaceText(UUID.randomUUID(), new TextLabel(anchor.getX(), anchor.getY(), text, rgba))));
     }
 
     private boolean addPenPoint(MouseEvent event) {
@@ -307,11 +347,11 @@ final class CanvasView extends BorderPane implements AutoCloseable {
 
     private void redraw() {
         renderer.clear();
-        board.forEach((id, shape) -> {
+        board.forEach((id, item) -> {
             if (gestureTool == Tool.MOVE && id.equals(selectedId)) {
-                renderer.draw(shape.moved(end.getX() - start.getX(), end.getY() - start.getY()));
+                renderer.draw(item.moved(end.getX() - start.getX(), end.getY() - start.getY()));
             } else {
-                renderer.draw(shape);
+                renderer.draw(item);
             }
         });
         if (draft != null) {

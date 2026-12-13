@@ -1,16 +1,22 @@
 package client;
 
+import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.shape.StrokeLineJoin;
+import javafx.scene.text.Font;
+import javafx.scene.text.Text;
 import model.shapes.CanvasItem;
 import model.shapes.Shape;
 import model.shapes.Stroke;
 import model.shapes.Stroke.Point;
+import model.shapes.TextLabel;
 
 final class CanvasRenderer {
+    private static final Font LABEL_FONT = Font.font(20);
+
     private final Canvas canvas;
     private final GraphicsContext graphics;
 
@@ -18,6 +24,8 @@ final class CanvasRenderer {
         this.canvas = canvas;
         this.graphics = canvas.getGraphicsContext2D();
         graphics.setLineWidth(2);
+        graphics.setFont(LABEL_FONT);
+        graphics.setTextBaseline(VPos.TOP);
     }
 
     void clear() {
@@ -28,7 +36,24 @@ final class CanvasRenderer {
         switch (item) {
             case Shape shape -> drawShape(shape);
             case Stroke stroke -> drawStroke(stroke);
+            case TextLabel label -> {
+                graphics.setFill(toColor(label.rgba()));
+                graphics.fillText(label.text(), label.x(), label.y());
+            }
         }
+    }
+
+    boolean contains(CanvasItem item, double x, double y) {
+        return switch (item) {
+            case Shape shape -> shape.contains(x, y);
+            case Stroke stroke -> stroke.contains(x, y);
+            case TextLabel label -> {
+                Text layout = new Text(label.text());
+                layout.setFont(LABEL_FONT);
+                layout.setTextOrigin(VPos.TOP);
+                yield layout.getLayoutBounds().contains(x - label.x(), y - label.y());
+            }
+        };
     }
 
     private void drawShape(Shape shape) {

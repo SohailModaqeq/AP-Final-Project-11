@@ -31,7 +31,7 @@ public final class CanvasServer implements AutoCloseable {
     private final SSLServerSocket listener;
     private final AccountAccess accounts;
     private final CanvasBoard board = new CanvasBoard();
-    private final Map<UUID, String> shapeAuthors = new HashMap<>();
+    private final Map<UUID, String> itemAuthors = new HashMap<>();
     private final Map<ClientHandler, UUID> activeStrokes = new HashMap<>();
     private final Set<ClientHandler> connections = new HashSet<>();
     private final Map<ClientHandler, String> clients = new HashMap<>();
@@ -97,7 +97,8 @@ public final class CanvasServer implements AutoCloseable {
             return;
         }
         UUID activeStroke = activeStrokes.get(sender);
-        boolean createsShape = command instanceof CanvasCommand.Draw || command instanceof CanvasCommand.StartStroke;
+        boolean createsItem = command instanceof CanvasCommand.Draw || command instanceof CanvasCommand.PlaceText
+                || command instanceof CanvasCommand.StartStroke;
         if (command instanceof CanvasCommand.StartStroke && activeStroke != null) {
             sender.sendEditError(EditError.INVALID_COMMAND);
             return;
@@ -109,25 +110,25 @@ public final class CanvasServer implements AutoCloseable {
             return;
         }
         if (command instanceof CanvasCommand.Delete) {
-            String author = shapeAuthors.get(command.id());
+            String author = itemAuthors.get(command.id());
             if (!username.equals(author)) {
                 sender.sendEditError(author == null ? EditError.SHAPE_NOT_FOUND : EditError.NOT_SHAPE_AUTHOR);
                 return;
             }
         }
-        if (!createsShape && !continuesStroke && board.isDrawing(command.id())) {
+        if (!createsItem && !continuesStroke && board.isDrawing(command.id())) {
             sender.sendEditError(EditError.STROKE_IN_PROGRESS);
             return;
         }
         if (!board.apply(command)) {
-            sender.sendEditError(createsShape ? EditError.DUPLICATE_SHAPE : EditError.SHAPE_NOT_FOUND);
+            sender.sendEditError(createsItem ? EditError.DUPLICATE_SHAPE : EditError.SHAPE_NOT_FOUND);
             return;
         }
 
-        if (createsShape) {
-            shapeAuthors.put(command.id(), username);
+        if (createsItem) {
+            itemAuthors.put(command.id(), username);
         } else if (command instanceof CanvasCommand.Delete) {
-            shapeAuthors.remove(command.id());
+            itemAuthors.remove(command.id());
         }
         switch (command) {
             case CanvasCommand.StartStroke start -> activeStrokes.put(sender, start.id());

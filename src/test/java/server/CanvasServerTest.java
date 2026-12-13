@@ -5,6 +5,7 @@ import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
 import model.shapes.Stroke.Point;
+import model.shapes.TextLabel;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -83,6 +84,53 @@ class CanvasServerTest {
         trust.init(trusted);
         clientTls = SSLContext.getInstance("TLS");
         clientTls.init(null, trust.getTrustManagers(), null);
+    }
+
+    @Test
+    @Timeout(15)
+    void synchronizesTextEditsAndKeepsTheOriginalAuthor(@TempDir Path directory) throws Exception {
+        AuthenticationManager accounts = new AuthenticationManager(directory.resolve("server-users.txt"));
+        assertTrue(accounts.register(USERNAME, PASSWORD));
+        assertTrue(accounts.register(SECOND_USERNAME, PASSWORD));
+        try (SSLServerSocket listener = listen(); CanvasServer server = new CanvasServer(listener, accounts)) {
+            serve(server);
+            try (Peer author = new Peer(listener.getLocalPort()); Peer observer = new Peer(listener.getLocalPort())) {
+                author.signIn(USERNAME);
+                author.expectPresence(USERNAME, true);
+                assertEquals(CanvasProtocol.READY, author.readLine());
+                observer.signIn(SECOND_USERNAME);
+                expectBothUsers(observer);
+                author.expectPresence(SECOND_USERNAME, true);
+
+                UUID id = UUID.randomUUID();
+                var label = new TextLabel(18.5, 24.75, "سلام 🌷", 0x000000FF);
+                var place = new CanvasCommand.PlaceText(id, label);
+                author.send(place);
+                assertEquals(place, author.readCommand());
+                assertEquals(place, observer.readCommand());
+
+                var move = new CanvasCommand.Move(id, 50.25, 20.5);
+                var recolor = new CanvasCommand.Recolor(id, 0xAB112280);
+                var delete = new CanvasCommand.Delete(id);
+                observer.send(move);
+                observer.send(recolor);
+                observer.send(delete);
+                assertEquals(List.of(move, recolor), List.of(author.readCommand(), author.readCommand()));
+                assertEquals(List.of(move, recolor), List.of(observer.readCommand(), observer.readCommand()));
+                assertEquals(Optional.of(EditError.NOT_SHAPE_AUTHOR), CanvasProtocol.decodeEditError(observer.readLine()));
+
+                try (Peer late = new Peer(listener.getLocalPort())) {
+                    late.signIn(USERNAME);
+                    var editedLabel = new TextLabel(68.75, 45.25, label.text(), recolor.rgba());
+                    assertEquals(new CanvasCommand.PlaceText(id, editedLabel), late.readCommand());
+                    expectBothUsers(late);
+                    late.send(delete);
+                    assertEquals(delete, author.readCommand());
+                    assertEquals(delete, observer.readCommand());
+                    assertEquals(delete, late.readCommand());
+                }
+            }
+        }
     }
 
     @Test

@@ -41,7 +41,6 @@ public record Stroke(List<Point> points, int rgba, boolean finished) implements 
         return new Stroke(points, color, finished);
     }
 
-    @Override
     public boolean contains(double x, double y) {
         Point previous = points.getFirst();
         for (Point point : points) {

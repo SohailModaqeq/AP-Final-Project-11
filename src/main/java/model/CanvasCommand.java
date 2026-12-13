@@ -2,6 +2,7 @@ package model;
 
 import model.shapes.Shape;
 import model.shapes.Stroke.Point;
+import model.shapes.TextLabel;
 
 import java.util.List;
 import java.util.Objects;
@@ -14,6 +15,13 @@ public sealed interface CanvasCommand {
         public Draw {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(shape, "shape");
+        }
+    }
+
+    record PlaceText(UUID id, TextLabel label) implements CanvasCommand {
+        public PlaceText {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(label, "label");
         }
     }
 

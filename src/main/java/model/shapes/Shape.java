@@ -42,7 +42,6 @@ public record Shape(ShapeType type, double x1, double y1, double x2, double y2, 
         return Math.abs(y2 - y1);
     }
 
-    @Override
     public boolean contains(double x, double y) {
         return switch (type) {
             case RECTANGLE -> x >= left() && x <= Math.max(x1, x2)

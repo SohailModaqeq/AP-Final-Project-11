@@ -136,7 +136,8 @@ final class CanvasConnection implements AutoCloseable {
                     }
                 }
                 CanvasCommand command = CanvasProtocol.decode(line);
-                if (!ready && !(command instanceof CanvasCommand.Draw || command instanceof CanvasCommand.StartStroke
+                if (!ready && !(command instanceof CanvasCommand.Draw || command instanceof CanvasCommand.PlaceText
+                        || command instanceof CanvasCommand.StartStroke
                         || command instanceof CanvasCommand.AppendStroke || command instanceof CanvasCommand.FinishStroke)) {
                     throw new IOException("Unexpected command in the initial canvas snapshot.");
                 }
