@@ -4,6 +4,7 @@ import protocol.AccountProtocol;
 import protocol.AccountProtocol.Result;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
+import protocol.CursorProtocol;
 
 import javax.net.ssl.SSLSocket;
 import java.io.BufferedReader;
@@ -13,6 +14,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 
@@ -22,6 +24,7 @@ final class ClientHandler implements Runnable {
     private static final int SIGN_IN_TIMEOUT_MS = 10_000;
 
     private final SSLSocket socket;
+    private final UUID sessionId = UUID.randomUUID();
     private final CanvasServer server;
     private final AccountAccess accounts;
     private final BlockingQueue<List<String>> outgoing = new ArrayBlockingQueue<>(MAX_PENDING_BATCHES);
@@ -38,6 +41,10 @@ final class ClientHandler implements Runnable {
 
     boolean isClosed() {
         return socket.isClosed();
+    }
+
+    UUID sessionId() {
+        return sessionId;
     }
 
     void sendEditError(EditError error) {
@@ -88,7 +95,11 @@ final class ClientHandler implements Runnable {
     private void readEdits(BufferedReader reader) throws IOException {
         for (String line; (line = CanvasProtocol.readLine(reader)) != null; ) {
             try {
-                server.apply(this, CanvasProtocol.decode(line));
+                if (CursorProtocol.isCursorMessage(line)) {
+                    server.updateCursor(this, CursorProtocol.decodePosition(line));
+                } else {
+                    server.apply(this, CanvasProtocol.decode(line));
+                }
             } catch (IllegalArgumentException exception) {
                 LOG.log(System.Logger.Level.DEBUG, "Rejected canvas command: {0}", exception.getMessage());
                 sendEditError(EditError.INVALID_COMMAND);

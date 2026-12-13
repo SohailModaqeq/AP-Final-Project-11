@@ -1,5 +1,7 @@
 package client;
 
+import javafx.animation.Animation.Status;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
@@ -17,14 +19,18 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.util.Duration;
 import model.CanvasBoard;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
 import protocol.CanvasProtocol.Presence;
+import protocol.CursorProtocol.Position;
 
+import java.util.Optional;
 import java.util.UUID;
 
 final class CanvasView extends BorderPane implements AutoCloseable {
@@ -33,6 +39,8 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     }
 
     private final Canvas canvas = new Canvas(800, 600);
+    private final CursorOverlay cursors = new CursorOverlay(canvas);
+    private final PauseTransition cursorTimer = new PauseTransition(Duration.millis(33));
     private final CanvasRenderer renderer = new CanvasRenderer(canvas);
     private final CanvasBoard board = new CanvasBoard();
     private final CanvasConnection connection;
@@ -49,13 +57,15 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     private Point2D end;
     private Shape draft;
     private UUID selectedId;
+    private Position pendingCursor;
+    private boolean localCursorVisible;
     private boolean ready;
 
     CanvasView(CanvasConnection connection) {
         this.connection = connection;
         tools = buildTools();
         setTop(tools);
-        setCenter(canvas);
+        setCenter(new StackPane(canvas, cursors));
         Label userListLabel = new Label("Connected users");
         userListLabel.setLabelFor(connectedUsers);
         connectedUsers.setId("connected-users");
@@ -76,6 +86,10 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         canvas.setOnMousePressed(this::press);
         canvas.setOnMouseDragged(this::drag);
         canvas.setOnMouseReleased(this::release);
+        canvas.setOnMouseEntered(this::trackCursor);
+        canvas.setOnMouseMoved(this::trackCursor);
+        canvas.setOnMouseExited(event -> hideCursor());
+        cursorTimer.setOnFinished(event -> localCursorVisible = connection.sendCursor(Optional.of(pendingCursor)));
         setConnected(false);
     }
 
@@ -83,6 +97,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         connection.start(
                 command -> Platform.runLater(() -> apply(command)),
                 presence -> Platform.runLater(() -> updatePresence(presence)),
+                cursor -> Platform.runLater(() -> cursors.update(cursor)),
                 error -> Platform.runLater(() -> {
                     editError.setText("Edit rejected: " + error.message());
                     editError.setVisible(true);
@@ -97,10 +112,37 @@ final class CanvasView extends BorderPane implements AutoCloseable {
                     setConnected(false);
                     resetGesture();
                     connectedUsers.getItems().clear();
+                    cursorTimer.stop();
+                    localCursorVisible = false;
+                    cursors.clear();
                     editError.setVisible(false);
                     connectionStatus.setText(message);
                     redraw();
                 }));
+    }
+
+    private void trackCursor(MouseEvent event) {
+        if (!ready) {
+            return;
+        }
+        double x = event.getX() / canvas.getWidth();
+        double y = event.getY() / canvas.getHeight();
+        if (x < 0 || x > 1 || y < 0 || y > 1) {
+            hideCursor();
+            return;
+        }
+        pendingCursor = new Position(x, y);
+        if (cursorTimer.getStatus() != Status.RUNNING) {
+            cursorTimer.playFromStart();
+        }
+    }
+
+    private void hideCursor() {
+        cursorTimer.stop();
+        if (localCursorVisible) {
+            connection.sendCursor(Optional.empty());
+            localCursorVisible = false;
+        }
     }
 
     private void updatePresence(Presence presence) {
@@ -156,6 +198,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     }
 
     private void drag(MouseEvent event) {
+        trackCursor(event);
         if (gestureTool == Tool.DRAW || gestureTool == Tool.MOVE) {
             end = new Point2D(event.getX(), event.getY());
             redraw();
@@ -226,6 +269,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
 
     @Override
     public void close() {
+        cursorTimer.stop();
         connection.close();
     }
 }

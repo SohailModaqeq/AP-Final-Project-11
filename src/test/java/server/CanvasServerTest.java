@@ -13,6 +13,9 @@ import protocol.AccountProtocol.Result;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 import protocol.CanvasProtocol.Presence;
+import protocol.CursorProtocol;
+import protocol.CursorProtocol.Position;
+import protocol.CursorProtocol.Update;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -79,6 +82,59 @@ class CanvasServerTest {
         trust.init(trusted);
         clientTls = SSLContext.getInstance("TLS");
         clientTls.init(null, trust.getTrustManagers(), null);
+    }
+
+    @Test
+    @Timeout(15)
+    void sharesSessionCursorsAndClearsThemWhenTheyLeave(@TempDir Path directory) throws Exception {
+        AuthenticationManager accounts = new AuthenticationManager(directory.resolve("server-users.txt"));
+        assertTrue(accounts.register(USERNAME, PASSWORD));
+        assertTrue(accounts.register(SECOND_USERNAME, PASSWORD));
+        try (SSLServerSocket listener = listen(); CanvasServer server = new CanvasServer(listener, accounts)) {
+            serve(server);
+            try (Peer first = new Peer(listener.getLocalPort()); Peer second = new Peer(listener.getLocalPort())) {
+                first.signIn(USERNAME);
+                first.expectPresence(USERNAME, true);
+                assertEquals(CanvasProtocol.READY, first.readLine());
+                second.signIn(SECOND_USERNAME);
+                expectBothUsers(second);
+                first.expectPresence(SECOND_USERNAME, true);
+
+                first.sendLine("cursor NaN,0.5");
+                assertEquals(Optional.of(EditError.INVALID_COMMAND), CanvasProtocol.decodeEditError(first.readLine()));
+                var firstPosition = Optional.of(new Position(0.25, 0.5));
+                first.sendLine(CursorProtocol.encodePosition(firstPosition));
+                Update firstCursor = CursorProtocol.decodeUpdate(second.readLine());
+                assertEquals(USERNAME, firstCursor.username());
+                assertEquals(firstPosition, firstCursor.position());
+                first.expectNoUpdate();
+
+                var secondPosition = Optional.of(new Position(0.75, 0.4));
+                second.sendLine(CursorProtocol.encodePosition(secondPosition));
+                Update secondCursor = CursorProtocol.decodeUpdate(first.readLine());
+                assertEquals(SECOND_USERNAME, secondCursor.username());
+                assertEquals(secondPosition, secondCursor.position());
+
+                try (Peer late = new Peer(listener.getLocalPort())) {
+                    late.signIn(SECOND_USERNAME);
+                    late.expectPresence(SECOND_USERNAME, true);
+                    late.expectPresence(USERNAME, true);
+                    assertEquals(Set.of(firstCursor, secondCursor),
+                            Set.of(CursorProtocol.decodeUpdate(late.readLine()), CursorProtocol.decodeUpdate(late.readLine())));
+                    assertEquals(CanvasProtocol.READY, late.readLine());
+
+                    first.sendLine(CursorProtocol.encodePosition(Optional.empty()));
+                    Update hiddenFirst = new Update(firstCursor.sessionId(), USERNAME, Optional.empty());
+                    assertEquals(hiddenFirst, CursorProtocol.decodeUpdate(second.readLine()));
+                    assertEquals(hiddenFirst, CursorProtocol.decodeUpdate(late.readLine()));
+
+                    second.close();
+                    Update hiddenSecond = new Update(secondCursor.sessionId(), SECOND_USERNAME, Optional.empty());
+                    assertEquals(hiddenSecond, CursorProtocol.decodeUpdate(first.readLine()));
+                    assertEquals(hiddenSecond, CursorProtocol.decodeUpdate(late.readLine()));
+                }
+            }
+        }
     }
 
     @Test

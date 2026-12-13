@@ -5,6 +5,8 @@ import model.CanvasBoard;
 import model.CanvasCommand;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
+import protocol.CursorProtocol;
+import protocol.CursorProtocol.Position;
 
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLServerSocketFactory;
@@ -18,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -31,6 +34,7 @@ public final class CanvasServer implements AutoCloseable {
     private final Map<UUID, String> shapeAuthors = new HashMap<>();
     private final Set<ClientHandler> connections = new HashSet<>();
     private final Map<ClientHandler, String> clients = new HashMap<>();
+    private final Map<ClientHandler, Position> cursors = new HashMap<>();
 
     CanvasServer(SSLServerSocket listener, AuthenticationManager accounts) {
         this.listener = listener;
@@ -71,6 +75,8 @@ public final class CanvasServer implements AutoCloseable {
         Stream.concat(clients.values().stream(), Stream.of(username)).distinct().sorted()
                 .map(name -> CanvasProtocol.encodePresence(name, true))
                 .forEach(snapshot::add);
+        cursors.forEach((owner, position) -> snapshot.add(CursorProtocol.encodeUpdate(
+                new CursorProtocol.Update(owner.sessionId(), clients.get(owner), Optional.of(position)))));
         snapshot.add(CanvasProtocol.READY);
         if (!client.enqueue(snapshot)) {
             return false;
@@ -120,9 +126,33 @@ public final class CanvasServer implements AutoCloseable {
         }
     }
 
+    synchronized void updateCursor(ClientHandler client, Optional<Position> position) {
+        String username = clients.get(client);
+        if (listener.isClosed() || username == null || client.isClosed()) {
+            return;
+        }
+        if (position.isPresent()) {
+            Position previous = cursors.put(client, position.get());
+            if (position.get().equals(previous)) {
+                return;
+            }
+        } else if (cursors.remove(client) == null) {
+            return;
+        }
+        broadcastCursor(client, username, position);
+    }
+
+    private void broadcastCursor(ClientHandler client, String username, Optional<Position> position) {
+        broadcast(CursorProtocol.encodeUpdate(new CursorProtocol.Update(client.sessionId(), username, position)),
+                client);
+    }
+
     synchronized void leave(ClientHandler client) {
         String username = clients.remove(client);
         connections.remove(client);
+        if (cursors.remove(client) != null && !listener.isClosed()) {
+            broadcastCursor(client, username, Optional.empty());
+        }
         if (username != null && !listener.isClosed() && !clients.containsValue(username)) {
             broadcast(CanvasProtocol.encodePresence(username, false), null);
         }
@@ -136,6 +166,7 @@ public final class CanvasServer implements AutoCloseable {
             connections.forEach(ClientHandler::close);
             connections.clear();
             clients.clear();
+            cursors.clear();
         }
     }
 

@@ -6,6 +6,9 @@ import protocol.AccountProtocol.Result;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
 import protocol.CanvasProtocol.Presence;
+import protocol.CursorProtocol;
+import protocol.CursorProtocol.Position;
+import protocol.CursorProtocol.Update;
 
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -16,6 +19,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,7 +33,7 @@ final class CanvasConnection implements AutoCloseable {
     private final SSLSocket socket;
     private final BufferedReader reader;
     private final BufferedWriter writer;
-    private final BlockingQueue<CanvasCommand> outgoing = new ArrayBlockingQueue<>(256);
+    private final BlockingQueue<String> outgoing = new ArrayBlockingQueue<>(256);
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private CanvasConnection(SSLSocket socket) throws IOException {
@@ -79,20 +83,28 @@ final class CanvasConnection implements AutoCloseable {
         }
     }
 
-    void start(Consumer<CanvasCommand> onCommand, Consumer<Presence> onPresence,
+    void start(Consumer<CanvasCommand> onCommand, Consumer<Presence> onPresence, Consumer<Update> onCursor,
                Consumer<EditError> onEditError, Runnable onReady, Consumer<String> onDisconnected) {
-        Thread.startVirtualThread(() -> receive(onCommand, onPresence, onEditError, onReady, onDisconnected));
+        Thread.startVirtualThread(() -> receive(onCommand, onPresence, onCursor, onEditError, onReady, onDisconnected));
     }
 
     boolean send(CanvasCommand command) {
-        if (!socket.isClosed() && outgoing.offer(command)) {
+        return sendLine(CanvasProtocol.encode(command));
+    }
+
+    boolean sendCursor(Optional<Position> position) {
+        return sendLine(CursorProtocol.encodePosition(position));
+    }
+
+    private boolean sendLine(String line) {
+        if (!socket.isClosed() && outgoing.offer(line)) {
             return true;
         }
         closeSocket();
         return false;
     }
 
-    private void receive(Consumer<CanvasCommand> onCommand, Consumer<Presence> onPresence,
+    private void receive(Consumer<CanvasCommand> onCommand, Consumer<Presence> onPresence, Consumer<Update> onCursor,
                          Consumer<EditError> onEditError, Runnable onReady, Consumer<String> onDisconnected) {
         Thread writerThread = null;
         String status = "Disconnected from the canvas server.";
@@ -105,6 +117,10 @@ final class CanvasConnection implements AutoCloseable {
                     ready = true;
                     socket.setSoTimeout(0);
                     onReady.run();
+                    continue;
+                }
+                if (CursorProtocol.isCursorMessage(line)) {
+                    onCursor.accept(CursorProtocol.decodeUpdate(line));
                     continue;
                 }
                 var presence = CanvasProtocol.decodePresence(line);
@@ -142,7 +158,7 @@ final class CanvasConnection implements AutoCloseable {
     private void writeEdits(BufferedWriter writer) {
         try {
             while (!socket.isClosed()) {
-                CanvasProtocol.writeLine(writer, CanvasProtocol.encode(outgoing.take()));
+                CanvasProtocol.writeLine(writer, outgoing.take());
                 writer.flush();
             }
         } catch (IOException exception) {
