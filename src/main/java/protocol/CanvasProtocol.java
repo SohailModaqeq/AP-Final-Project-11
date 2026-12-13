@@ -3,12 +3,14 @@ package protocol;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
+import model.shapes.Stroke.Point;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -27,6 +29,7 @@ public final class CanvasProtocol {
         INVALID_COMMAND("This edit contains invalid data."),
         SHAPE_NOT_FOUND("That shape is no longer on the canvas."),
         NOT_SHAPE_AUTHOR("You can only delete shapes you drew."),
+        STROKE_IN_PROGRESS("Wait for the pen stroke to finish before editing it."),
         DUPLICATE_SHAPE("A shape with this ID already exists.");
 
         private final String message;
@@ -86,6 +89,16 @@ public final class CanvasProtocol {
                         + " " + shape.x1() + " " + shape.y1() + " " + shape.x2() + " " + shape.y2()
                         + " " + HexFormat.of().toHexDigits(shape.rgba());
             }
+            case CanvasCommand.StartStroke start -> "stroke-start " + start.id() + " "
+                    + HexFormat.of().toHexDigits(start.rgba()) + " " + start.point().x() + " " + start.point().y();
+            case CanvasCommand.AppendStroke append -> {
+                StringBuilder line = new StringBuilder("stroke-append ").append(append.id());
+                for (Point point : append.points()) {
+                    line.append(' ').append(point.x()).append(' ').append(point.y());
+                }
+                yield line.toString();
+            }
+            case CanvasCommand.FinishStroke finish -> "stroke-finish " + finish.id();
             case CanvasCommand.Move move -> "move " + move.id() + " " + move.dx() + " " + move.dy();
             case CanvasCommand.Recolor recolor ->
                     "recolor " + recolor.id() + " " + HexFormat.of().toHexDigits(recolor.rgba());
@@ -102,6 +115,25 @@ public final class CanvasProtocol {
                 Shape shape = new Shape(type, Double.parseDouble(parts[3]), Double.parseDouble(parts[4]),
                         Double.parseDouble(parts[5]), Double.parseDouble(parts[6]), parseColor(parts[7]));
                 yield new CanvasCommand.Draw(parseId(parts[1]), shape);
+            }
+            case "stroke-start" -> {
+                requireSize(parts, 5);
+                yield new CanvasCommand.StartStroke(parseId(parts[1]), parsePoint(parts, 3), parseColor(parts[2]));
+            }
+            case "stroke-append" -> {
+                if (parts.length < 4 || parts.length % 2 != 0
+                        || parts.length > 2 + 2 * CanvasCommand.AppendStroke.MAX_POINTS) {
+                    throw new IllegalArgumentException("Invalid stroke point batch.");
+                }
+                var points = new ArrayList<Point>();
+                for (int index = 2; index < parts.length; index += 2) {
+                    points.add(parsePoint(parts, index));
+                }
+                yield new CanvasCommand.AppendStroke(parseId(parts[1]), points);
+            }
+            case "stroke-finish" -> {
+                requireSize(parts, 2);
+                yield new CanvasCommand.FinishStroke(parseId(parts[1]));
             }
             case "move" -> {
                 requireSize(parts, 4);
@@ -161,5 +193,9 @@ public final class CanvasProtocol {
             throw new IllegalArgumentException("Canvas colors must use eight RGBA hex digits.");
         }
         return HexFormat.fromHexDigits(token);
+    }
+
+    private static Point parsePoint(String[] parts, int index) {
+        return new Point(Double.parseDouble(parts[index]), Double.parseDouble(parts[index + 1]));
     }
 }

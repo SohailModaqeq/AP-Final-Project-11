@@ -3,7 +3,12 @@ package client;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.StrokeLineCap;
+import javafx.scene.shape.StrokeLineJoin;
+import model.shapes.CanvasItem;
 import model.shapes.Shape;
+import model.shapes.Stroke;
+import model.shapes.Stroke.Point;
 
 final class CanvasRenderer {
     private final Canvas canvas;
@@ -19,7 +24,14 @@ final class CanvasRenderer {
         graphics.clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
     }
 
-    void draw(Shape shape) {
+    void draw(CanvasItem item) {
+        switch (item) {
+            case Shape shape -> drawShape(shape);
+            case Stroke stroke -> drawStroke(stroke);
+        }
+    }
+
+    private void drawShape(Shape shape) {
         Color color = toColor(shape.rgba());
         switch (shape.type()) {
             case CIRCLE -> {
@@ -35,6 +47,28 @@ final class CanvasRenderer {
                 graphics.strokeLine(shape.x1(), shape.y1(), shape.x2(), shape.y2());
             }
         }
+    }
+
+    private void drawStroke(Stroke stroke) {
+        Point start = stroke.points().getFirst();
+        Color color = toColor(stroke.rgba());
+        if (stroke.points().size() == 1) {
+            double width = graphics.getLineWidth();
+            graphics.setFill(color);
+            graphics.fillOval(start.x() - width / 2, start.y() - width / 2, width, width);
+            return;
+        }
+        graphics.save();
+        graphics.setStroke(color);
+        graphics.setLineCap(StrokeLineCap.ROUND);
+        graphics.setLineJoin(StrokeLineJoin.ROUND);
+        graphics.beginPath();
+        graphics.moveTo(start.x(), start.y());
+        for (Point point : stroke.points().subList(1, stroke.points().size())) {
+            graphics.lineTo(point.x(), point.y());
+        }
+        graphics.stroke();
+        graphics.restore();
     }
 
     static int fromColor(Color color) {

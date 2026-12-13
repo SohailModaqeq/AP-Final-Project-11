@@ -2,6 +2,7 @@ package model;
 
 import model.shapes.Shape;
 import model.shapes.ShapeType;
+import model.shapes.Stroke.Point;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -33,6 +34,20 @@ class CanvasBoardTest {
         assertTrue(board.apply(new CanvasCommand.Delete(topId)));
         assertFalse(board.apply(new CanvasCommand.Move(topId, 1, 1)));
         assertEquals(bottomId, board.findShape(20, 20).orElseThrow());
+    }
+
+    @Test
+    void selectsThePathOfAFinishedStrokeAfterMovingIt() {
+        CanvasBoard board = new CanvasBoard();
+        UUID id = UUID.randomUUID();
+        assertTrue(board.apply(new CanvasCommand.StartStroke(id, new Point(10, 10), 0x000000FF)));
+        assertTrue(board.apply(new CanvasCommand.AppendStroke(id, List.of(new Point(40, 10), new Point(40, 40)))));
+        assertTrue(board.findShape(20, 10).isEmpty());
+        assertTrue(board.apply(new CanvasCommand.FinishStroke(id)));
+        assertTrue(board.apply(new CanvasCommand.Move(id, 5, 5)));
+        assertEquals(id, board.findShape(35, 16).orElseThrow());
+        assertEquals(id, board.findShape(44, 35).orElseThrow());
+        assertTrue(board.findShape(25, 30).isEmpty());
     }
 
     @Test

@@ -1,6 +1,6 @@
 # CollabCanvas
 
-CollabCanvas is a JavaFX desktop app for drawing on a shared board. A TCP server relays edits between clients. Draw circles, rectangles, and lines, then move, recolor, or delete them. The server keeps the board in memory until it stops.
+CollabCanvas is a JavaFX desktop app for drawing on a shared board. A TCP server relays edits between clients. Draw circles, rectangles, and lines, or select **Pen** to draw freehand in the selected color. Once drawn, items can be moved, recolored, or deleted. The server keeps the board in memory until it stops.
 
 ## Requirements
 

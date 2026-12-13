@@ -3,6 +3,7 @@ package protocol;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
+import model.shapes.Stroke.Point;
 import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
@@ -27,6 +28,24 @@ class CanvasProtocolTest {
                 new CanvasCommand.Recolor(id, 0xFE010287), new CanvasCommand.Delete(id))) {
             assertRoundTrip(command);
         }
+    }
+
+    @Test
+    void roundTripsStrokeCommandsWithinTheLineLimit() throws IOException {
+        Point start = new Point(12.5, -4.25);
+        assertRoundTrip(new CanvasCommand.StartStroke(id, start, 0xFEDCBA42));
+
+        Point largePoint = new Point(-Double.MAX_VALUE, -Double.MIN_NORMAL);
+        var append = new CanvasCommand.AppendStroke(id,
+                java.util.Collections.nCopies(CanvasCommand.AppendStroke.MAX_POINTS, largePoint));
+        String encoded = CanvasProtocol.encode(append);
+        assertEquals(append, CanvasProtocol.decode(CanvasProtocol.readLine(reader(encoded + "\n"))));
+        assertRoundTrip(new CanvasCommand.FinishStroke(id));
+
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode("stroke-append " + id + " 1"));
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode("stroke-append " + id + " 1 NaN"));
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode("stroke-append " + id
+                + " 1 1".repeat(CanvasCommand.AppendStroke.MAX_POINTS + 1)));
     }
 
     @Test

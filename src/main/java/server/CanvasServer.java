@@ -32,6 +32,7 @@ public final class CanvasServer implements AutoCloseable {
     private final AccountAccess accounts;
     private final CanvasBoard board = new CanvasBoard();
     private final Map<UUID, String> shapeAuthors = new HashMap<>();
+    private final Map<ClientHandler, UUID> activeStrokes = new HashMap<>();
     private final Set<ClientHandler> connections = new HashSet<>();
     private final Map<ClientHandler, String> clients = new HashMap<>();
     private final Map<ClientHandler, Position> cursors = new HashMap<>();
@@ -69,8 +70,8 @@ public final class CanvasServer implements AutoCloseable {
             return false;
         }
         List<String> snapshot = new ArrayList<>();
-        for (CanvasCommand.Draw draw : board.snapshot()) {
-            snapshot.add(CanvasProtocol.encode(draw));
+        for (CanvasCommand command : board.snapshot()) {
+            snapshot.add(CanvasProtocol.encode(command));
         }
         Stream.concat(clients.values().stream(), Stream.of(username)).distinct().sorted()
                 .map(name -> CanvasProtocol.encodePresence(name, true))
@@ -95,6 +96,18 @@ public final class CanvasServer implements AutoCloseable {
         if (listener.isClosed() || username == null || sender.isClosed()) {
             return;
         }
+        UUID activeStroke = activeStrokes.get(sender);
+        boolean createsShape = command instanceof CanvasCommand.Draw || command instanceof CanvasCommand.StartStroke;
+        if (command instanceof CanvasCommand.StartStroke && activeStroke != null) {
+            sender.sendEditError(EditError.INVALID_COMMAND);
+            return;
+        }
+        boolean continuesStroke = command instanceof CanvasCommand.AppendStroke
+                || command instanceof CanvasCommand.FinishStroke;
+        if (continuesStroke && !command.id().equals(activeStroke)) {
+            sender.sendEditError(EditError.INVALID_COMMAND);
+            return;
+        }
         if (command instanceof CanvasCommand.Delete) {
             String author = shapeAuthors.get(command.id());
             if (!username.equals(author)) {
@@ -102,16 +115,24 @@ public final class CanvasServer implements AutoCloseable {
                 return;
             }
         }
+        if (!createsShape && !continuesStroke && board.isDrawing(command.id())) {
+            sender.sendEditError(EditError.STROKE_IN_PROGRESS);
+            return;
+        }
         if (!board.apply(command)) {
-            sender.sendEditError(command instanceof CanvasCommand.Draw
-                    ? EditError.DUPLICATE_SHAPE : EditError.SHAPE_NOT_FOUND);
+            sender.sendEditError(createsShape ? EditError.DUPLICATE_SHAPE : EditError.SHAPE_NOT_FOUND);
             return;
         }
 
-        if (command instanceof CanvasCommand.Draw) {
+        if (createsShape) {
             shapeAuthors.put(command.id(), username);
         } else if (command instanceof CanvasCommand.Delete) {
             shapeAuthors.remove(command.id());
+        }
+        switch (command) {
+            case CanvasCommand.StartStroke start -> activeStrokes.put(sender, start.id());
+            case CanvasCommand.FinishStroke ignored -> activeStrokes.remove(sender);
+            default -> { }
         }
 
         broadcast(CanvasProtocol.encode(command), null);
@@ -150,6 +171,12 @@ public final class CanvasServer implements AutoCloseable {
     synchronized void leave(ClientHandler client) {
         String username = clients.remove(client);
         connections.remove(client);
+        UUID stroke = activeStrokes.remove(client);
+        if (stroke != null && !listener.isClosed()) {
+            CanvasCommand.FinishStroke finish = new CanvasCommand.FinishStroke(stroke);
+            board.apply(finish);
+            broadcast(CanvasProtocol.encode(finish), null);
+        }
         if (cursors.remove(client) != null && !listener.isClosed()) {
             broadcastCursor(client, username, Optional.empty());
         }
@@ -166,6 +193,7 @@ public final class CanvasServer implements AutoCloseable {
             connections.forEach(ClientHandler::close);
             connections.clear();
             clients.clear();
+            activeStrokes.clear();
             cursors.clear();
         }
     }

@@ -4,6 +4,7 @@ import auth.AuthenticationManager;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
+import model.shapes.Stroke.Point;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -82,6 +83,72 @@ class CanvasServerTest {
         trust.init(trusted);
         clientTls = SSLContext.getInstance("TLS");
         clientTls.init(null, trust.getTrustManagers(), null);
+    }
+
+    @Test
+    @Timeout(15)
+    void sharesStrokesDuringDrawingAndInSnapshotsAndEnforcesOwnership(@TempDir Path directory) throws Exception {
+        AuthenticationManager accounts = new AuthenticationManager(directory.resolve("server-users.txt"));
+        assertTrue(accounts.register(USERNAME, PASSWORD));
+        assertTrue(accounts.register(SECOND_USERNAME, PASSWORD));
+        try (SSLServerSocket listener = listen(); CanvasServer server = new CanvasServer(listener, accounts)) {
+            serve(server);
+            try (Peer author = new Peer(listener.getLocalPort()); Peer observer = new Peer(listener.getLocalPort())) {
+                author.signIn(USERNAME);
+                author.expectPresence(USERNAME, true);
+                assertEquals(CanvasProtocol.READY, author.readLine());
+                observer.signIn(SECOND_USERNAME);
+                expectBothUsers(observer);
+                author.expectPresence(SECOND_USERNAME, true);
+
+                UUID id = UUID.randomUUID();
+                var start = new CanvasCommand.StartStroke(id, new Point(10, 10), 0xEB128780);
+                var append = new CanvasCommand.AppendStroke(id, List.of(new Point(42, 12), new Point(27, 24)));
+                author.send(start);
+                author.send(append);
+                assertEquals(List.of(start, append), List.of(observer.readCommand(), observer.readCommand()));
+                assertEquals(List.of(start, append), List.of(author.readCommand(), author.readCommand()));
+
+                var finish = new CanvasCommand.FinishStroke(id);
+                var delete = new CanvasCommand.Delete(id);
+                observer.send(append);
+                observer.send(finish);
+                assertEquals(Optional.of(EditError.INVALID_COMMAND), CanvasProtocol.decodeEditError(observer.readLine()));
+                assertEquals(Optional.of(EditError.INVALID_COMMAND), CanvasProtocol.decodeEditError(observer.readLine()));
+                observer.send(new CanvasCommand.Move(id, 1, 1));
+                assertEquals(Optional.of(EditError.STROKE_IN_PROGRESS), CanvasProtocol.decodeEditError(observer.readLine()));
+
+                try (Peer joinedDuringStroke = new Peer(listener.getLocalPort())) {
+                    joinedDuringStroke.signIn(SECOND_USERNAME);
+                    assertEquals(List.of(start, append), List.of(joinedDuringStroke.readCommand(), joinedDuringStroke.readCommand()));
+                    expectBothUsers(joinedDuringStroke);
+
+                    author.send(finish);
+                    assertEquals(finish, author.readCommand());
+                    assertEquals(finish, observer.readCommand());
+                    assertEquals(finish, joinedDuringStroke.readCommand());
+                }
+
+                observer.send(delete);
+                assertEquals(Optional.of(EditError.NOT_SHAPE_AUTHOR), CanvasProtocol.decodeEditError(observer.readLine()));
+                try (Peer late = new Peer(listener.getLocalPort())) {
+                    late.signIn(USERNAME);
+                    assertEquals(List.of(start, append, finish),
+                            List.of(late.readCommand(), late.readCommand(), late.readCommand()));
+                    expectBothUsers(late);
+                    late.send(delete);
+                    assertEquals(delete, author.readCommand());
+                    assertEquals(delete, observer.readCommand());
+                    assertEquals(delete, late.readCommand());
+                }
+
+                author.send(start);
+                assertEquals(start, observer.readCommand());
+                author.close();
+                assertEquals(finish, observer.readCommand());
+                observer.expectPresence(USERNAME, false);
+            }
+        }
     }
 
     @Test
