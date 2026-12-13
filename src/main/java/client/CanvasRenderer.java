@@ -28,8 +28,10 @@ final class CanvasRenderer {
         graphics.setTextBaseline(VPos.TOP);
     }
 
-    void clear() {
+    void beginFrame(double scale) {
+        graphics.setTransform(1, 0, 0, 1, 0, 0);
         graphics.clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
+        graphics.setTransform(scale, 0, 0, scale, 0, 0);
     }
 
     void draw(CanvasItem item) {

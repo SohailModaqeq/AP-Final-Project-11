@@ -22,7 +22,6 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.stage.Modality;
@@ -47,7 +46,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         DRAW, PEN, TEXT, MOVE, RECOLOR, DELETE
     }
 
-    private final Canvas canvas = new Canvas(800, 600);
+    private final Canvas canvas = new Canvas();
     private final CursorOverlay cursors = new CursorOverlay(canvas);
     private final PauseTransition cursorTimer = new PauseTransition(Duration.millis(33));
     private final PauseTransition penTimer = new PauseTransition(Duration.millis(16));
@@ -61,6 +60,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     private final Label editError = new Label();
     private final ListView<String> connectedUsers = new ListView<>();
     private final ToolBar tools;
+    private final BoardViewport viewport;
 
     private Tool tool = Tool.DRAW;
     private Tool gestureTool;
@@ -71,6 +71,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     private UUID strokeId;
     private Point lastPenPoint;
     private Position pendingCursor;
+    private Point2D cursorOnScreen;
     private boolean localCursorVisible;
     private boolean ready;
 
@@ -78,7 +79,8 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         this.connection = connection;
         tools = buildTools();
         setTop(tools);
-        setCenter(new StackPane(canvas, cursors));
+        viewport = new BoardViewport(canvas, cursors, this::viewportChanged);
+        setCenter(viewport);
         Label userListLabel = new Label("Connected users");
         userListLabel.setLabelFor(connectedUsers);
         connectedUsers.setId("connected-users");
@@ -127,6 +129,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
                     resetGesture();
                     connectedUsers.getItems().clear();
                     cursorTimer.stop();
+                    cursorOnScreen = null;
                     localCursorVisible = false;
                     cursors.clear();
                     editError.setVisible(false);
@@ -139,9 +142,18 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         if (!ready) {
             return;
         }
-        double x = event.getX() / canvas.getWidth();
-        double y = event.getY() / canvas.getHeight();
-        if (x < 0 || x > 1 || y < 0 || y > 1) {
+        cursorOnScreen = new Point2D(event.getScreenX(), event.getScreenY());
+        updateCursor(event.getX(), event.getY());
+    }
+
+    private void updateCursor(double localX, double localY) {
+        if (viewport.scale() == 0) {
+            hideCursor();
+            return;
+        }
+        double x = localX / canvas.getWidth();
+        double y = localY / canvas.getHeight();
+        if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) {
             hideCursor();
             return;
         }
@@ -153,9 +165,30 @@ final class CanvasView extends BorderPane implements AutoCloseable {
 
     private void hideCursor() {
         cursorTimer.stop();
+        cursorOnScreen = null;
         if (localCursorVisible) {
             connection.sendCursor(Optional.empty());
             localCursorVisible = false;
+        }
+    }
+
+    private void viewportChanged() {
+        if (viewport.scale() == 0) {
+            if (gestureTool == Tool.PEN) {
+                finishPenStroke();
+            }
+            resetGesture();
+            hideCursor();
+            return;
+        }
+        redraw();
+        if (cursorOnScreen != null) {
+            Point2D local = canvas.screenToLocal(cursorOnScreen);
+            if (local == null) {
+                hideCursor();
+            } else {
+                updateCursor(local.getX(), local.getY());
+            }
         }
     }
 
@@ -197,22 +230,22 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     }
 
     private void press(MouseEvent event) {
-        if (!ready || gestureTool != null || event.getButton() != MouseButton.PRIMARY) {
+        if (!ready || viewport.scale() == 0 || gestureTool != null || event.getButton() != MouseButton.PRIMARY) {
             return;
         }
         editError.setVisible(false);
         gestureTool = tool;
+        start = viewport.toBoard(event.getX(), event.getY());
+        end = start;
         if (gestureTool == Tool.PEN) {
             strokeId = UUID.randomUUID();
-            lastPenPoint = new Point(event.getX(), event.getY());
+            lastPenPoint = new Point(start.getX(), start.getY());
             if (!connection.send(new CanvasCommand.StartStroke(strokeId, lastPenPoint,
                     CanvasRenderer.fromColor(colorPicker.getValue())))) {
                 resetGesture();
             }
             return;
         }
-        start = new Point2D(event.getX(), event.getY());
-        end = start;
         if (gestureTool == Tool.DRAW) {
             draft = new Shape(shapePicker.getValue(), start.getX(), start.getY(), start.getX(), start.getY(),
                     CanvasRenderer.fromColor(colorPicker.getValue()));
@@ -226,7 +259,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         if (gestureTool == Tool.PEN) {
             addPenPoint(event);
         } else if (gestureTool == Tool.DRAW || gestureTool == Tool.MOVE) {
-            end = new Point2D(event.getX(), event.getY());
+            end = viewport.toBoard(event.getX(), event.getY());
             redraw();
         }
     }
@@ -236,8 +269,8 @@ final class CanvasView extends BorderPane implements AutoCloseable {
             return;
         }
         if (gestureTool == Tool.PEN) {
-            if (addPenPoint(event) && flushPenPoints()) {
-                connection.send(new CanvasCommand.FinishStroke(strokeId));
+            if (addPenPoint(event)) {
+                finishPenStroke();
             }
             resetGesture();
             return;
@@ -250,7 +283,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
             }
             return;
         }
-        end = new Point2D(event.getX(), event.getY());
+        end = viewport.toBoard(event.getX(), event.getY());
         CanvasCommand command = finishGesture();
         resetGesture();
         if (command == null || !connection.send(command)) {
@@ -300,7 +333,8 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     }
 
     private boolean addPenPoint(MouseEvent event) {
-        Point point = new Point(event.getX(), event.getY());
+        Point2D position = viewport.toBoard(event.getX(), event.getY());
+        Point point = new Point(position.getX(), position.getY());
         if (point.equals(lastPenPoint)) {
             return true;
         }
@@ -313,6 +347,12 @@ final class CanvasView extends BorderPane implements AutoCloseable {
             penTimer.playFromStart();
         }
         return true;
+    }
+
+    private void finishPenStroke() {
+        if (flushPenPoints()) {
+            connection.send(new CanvasCommand.FinishStroke(strokeId));
+        }
     }
 
     private boolean flushPenPoints() {
@@ -346,7 +386,10 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     }
 
     private void redraw() {
-        renderer.clear();
+        if (viewport.scale() == 0) {
+            return;
+        }
+        renderer.beginFrame(viewport.scale());
         board.forEach((id, item) -> {
             if (gestureTool == Tool.MOVE && id.equals(selectedId)) {
                 renderer.draw(item.moved(end.getX() - start.getX(), end.getY() - start.getY()));

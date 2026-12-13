@@ -33,6 +33,8 @@ In another terminal, launch the desktop app. Use **Create an account** to regist
 ./mvnw javafx:run
 ```
 
+Resize the window to scale the whole board. Each client can use a different window size and still draw and point at the same board positions.
+
 Press **Ctrl+C** in the server terminal to stop it.
 
 The server listens on loopback port 8080 by default. For LAN use, include the server's LAN address or hostname in the certificate's `SAN`, and import that public certificate into the trust store on each client. Use the same host value in the client command as in the certificate. Keep the server's private key store on the server.

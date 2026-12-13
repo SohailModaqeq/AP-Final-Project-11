@@ -34,9 +34,12 @@ final class CursorOverlay extends Canvas {
     }
 
     private void redraw() {
-        var graphics = getGraphicsContext2D();
         double width = getWidth();
         double height = getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        var graphics = getGraphicsContext2D();
         graphics.clearRect(0, 0, width, height);
         for (Update cursor : visible.values()) {
             var point = cursor.position().orElseThrow();
