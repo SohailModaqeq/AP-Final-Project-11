@@ -27,7 +27,7 @@ In one terminal, build the project and start the server. Replace `YOUR_KEYSTORE_
 java -Djavax.net.ssl.keyStore=.collabcanvas/server.p12 -Djavax.net.ssl.keyStorePassword=YOUR_KEYSTORE_PASSWORD -cp target/classes server.CanvasServer
 ```
 
-In another terminal, launch the desktop app. Use **Create an account** to register on the server, then sign in. To try the shared board, run the client command again in a third terminal and sign in there too.
+In another terminal, launch the desktop app. Use **Create an account** to register on the server, then sign in. To try the shared board, run the client command again in a third terminal and sign in with a different account. Each account can delete the shapes it drew.
 
 ```sh
 ./mvnw javafx:run

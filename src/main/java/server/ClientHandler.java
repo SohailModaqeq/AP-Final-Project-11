@@ -62,10 +62,10 @@ final class ClientHandler implements Runnable {
             if (request == null) {
                 return;
             }
-            Result result = accounts.handle(request);
-            CanvasProtocol.writeLine(writer, AccountProtocol.reply(result));
+            AccountAccess.Outcome outcome = accounts.handle(request);
+            CanvasProtocol.writeLine(writer, AccountProtocol.reply(outcome.result()));
             writer.flush();
-            if (result != Result.SIGNED_IN || !server.join(this)) {
+            if (outcome.result() != Result.SIGNED_IN || !server.join(this, outcome.username())) {
                 return;
             }
             socket.setSoTimeout(0);

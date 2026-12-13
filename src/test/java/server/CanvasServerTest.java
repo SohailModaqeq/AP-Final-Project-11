@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CanvasServerTest {
     private static final String USERNAME = "sahar";
+    private static final String SECOND_USERNAME = "darya";
     private static final String PASSWORD = "رمز پیشنهادی";
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
     private static SSLContext serverTls;
@@ -95,16 +96,17 @@ class CanvasServerTest {
 
     @Test
     @Timeout(15)
-    void synchronizesOnlySignedInClients(@TempDir Path directory) throws Exception {
+    void synchronizesSignedInClientsAndRestrictsDeletionToAuthors(@TempDir Path directory) throws Exception {
         AuthenticationManager accounts = new AuthenticationManager(directory.resolve("server-users.txt"));
         assertTrue(accounts.register(USERNAME, PASSWORD));
+        assertTrue(accounts.register(SECOND_USERNAME, PASSWORD));
         try (SSLServerSocket listener = listen(); CanvasServer server = new CanvasServer(listener, accounts)) {
             FutureTask<Void> serving = serve(server);
 
             try (Peer first = new Peer(listener.getLocalPort());
                  Peer second = new Peer(listener.getLocalPort())) {
-                first.signIn();
-                second.signIn();
+                first.signIn(USERNAME);
+                second.signIn(SECOND_USERNAME);
                 assertEquals(CanvasProtocol.READY, first.readLine());
                 assertEquals(CanvasProtocol.READY, second.readLine());
 
@@ -127,14 +129,17 @@ class CanvasServerTest {
                 CanvasCommand.Recolor recolor = new CanvasCommand.Recolor(firstDraw.id(), 0x12345678);
                 first.sendLine("draw incomplete");
                 first.send(new CanvasCommand.Delete(UUID.randomUUID()));
-                first.send(new CanvasCommand.Draw(firstDraw.id(), rectangle));
-                first.send(move);
-                first.send(recolor);
                 assertEquals(Optional.of(EditError.INVALID_COMMAND), CanvasProtocol.decodeEditError(first.readLine()));
                 assertEquals(Optional.of(EditError.SHAPE_NOT_FOUND), CanvasProtocol.decodeEditError(first.readLine()));
-                assertEquals(Optional.of(EditError.DUPLICATE_SHAPE), CanvasProtocol.decodeEditError(first.readLine()));
+
+                second.send(new CanvasCommand.Draw(firstDraw.id(), rectangle));
+                second.send(move);
+                second.send(recolor);
+                second.send(new CanvasCommand.Delete(firstDraw.id()));
+                assertEquals(Optional.of(EditError.DUPLICATE_SHAPE), CanvasProtocol.decodeEditError(second.readLine()));
                 assertEquals(List.of(move, recolor), List.of(first.readCommand(), first.readCommand()));
                 assertEquals(List.of(move, recolor), List.of(second.readCommand(), second.readCommand()));
+                assertEquals(Optional.of(EditError.NOT_SHAPE_AUTHOR), CanvasProtocol.decodeEditError(second.readLine()));
 
                 Shape updated = circle.moved(3.5, -12.25).recolored(recolor.rgba());
                 CanvasCommand.Draw updatedDraw = new CanvasCommand.Draw(firstDraw.id(), updated);
@@ -142,7 +147,7 @@ class CanvasServerTest {
                         .map(command -> command.equals(firstDraw) ? updatedDraw : command)
                         .toList();
                 try (Peer late = new Peer(listener.getLocalPort())) {
-                    late.signIn();
+                    late.signIn(USERNAME);
                     CanvasCommand.Delete delete = new CanvasCommand.Delete(secondDraw.id());
                     assertEquals(snapshot, List.of(late.readCommand(), late.readCommand()));
                     second.send(delete);
@@ -150,6 +155,12 @@ class CanvasServerTest {
                     assertEquals(delete, late.readCommand());
                     assertEquals(delete, first.readCommand());
                     assertEquals(delete, second.readCommand());
+
+                    CanvasCommand.Delete deleteOwn = new CanvasCommand.Delete(firstDraw.id());
+                    late.send(deleteOwn);
+                    assertEquals(deleteOwn, late.readCommand());
+                    assertEquals(deleteOwn, first.readCommand());
+                    assertEquals(deleteOwn, second.readCommand());
 
                     CanvasCommand.Draw newDraw = new CanvasCommand.Draw(UUID.randomUUID(), rectangle);
                     late.send(newDraw);
@@ -204,8 +215,8 @@ class CanvasServerTest {
             writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), UTF_8));
         }
 
-        void signIn() throws IOException {
-            sendLine(AccountProtocol.request(false, USERNAME, PASSWORD));
+        void signIn(String username) throws IOException {
+            sendLine(AccountProtocol.request(false, username, PASSWORD));
             assertEquals(Result.SIGNED_IN, AccountProtocol.readReply(readLine()));
         }
 

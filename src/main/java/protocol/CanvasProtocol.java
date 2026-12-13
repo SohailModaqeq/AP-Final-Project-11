@@ -21,6 +21,7 @@ public final class CanvasProtocol {
     public enum EditError {
         INVALID_COMMAND("This edit contains invalid data."),
         SHAPE_NOT_FOUND("That shape is no longer on the canvas."),
+        NOT_SHAPE_AUTHOR("You can only delete shapes you drew."),
         DUPLICATE_SHAPE("A shape with this ID already exists.");
 
         private final String message;

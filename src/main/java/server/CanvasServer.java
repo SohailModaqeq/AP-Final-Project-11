@@ -14,9 +14,12 @@ import java.net.InetAddress;
 import java.net.SocketException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public final class CanvasServer implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(CanvasServer.class.getName());
@@ -24,8 +27,9 @@ public final class CanvasServer implements AutoCloseable {
     private final SSLServerSocket listener;
     private final AccountAccess accounts;
     private final CanvasBoard board = new CanvasBoard();
+    private final Map<UUID, String> shapeAuthors = new HashMap<>();
     private final Set<ClientHandler> connections = new HashSet<>();
-    private final Set<ClientHandler> clients = new HashSet<>();
+    private final Map<ClientHandler, String> clients = new HashMap<>();
 
     CanvasServer(SSLServerSocket listener, AuthenticationManager accounts) {
         this.listener = listener;
@@ -55,7 +59,7 @@ public final class CanvasServer implements AutoCloseable {
     }
 
     // Queue the complete snapshot before admitting the client to the live update stream.
-    synchronized boolean join(ClientHandler client) {
+    synchronized boolean join(ClientHandler client, String username) {
         if (listener.isClosed()) {
             return false;
         }
@@ -64,15 +68,25 @@ public final class CanvasServer implements AutoCloseable {
             snapshot.add(CanvasProtocol.encode(draw));
         }
         snapshot.add(CanvasProtocol.READY);
-        client.enqueue(snapshot);
-        clients.add(client);
+        if (!client.enqueue(snapshot)) {
+            return false;
+        }
+        clients.put(client, username);
         return true;
     }
 
     // Applying an edit and queueing its broadcast are one operation.
     synchronized void apply(ClientHandler sender, CanvasCommand command) {
-        if (listener.isClosed() || !clients.contains(sender)) {
+        String username = clients.get(sender);
+        if (listener.isClosed() || username == null) {
             return;
+        }
+        if (command instanceof CanvasCommand.Delete) {
+            String author = shapeAuthors.get(command.id());
+            if (!username.equals(author)) {
+                sender.sendEditError(author == null ? EditError.SHAPE_NOT_FOUND : EditError.NOT_SHAPE_AUTHOR);
+                return;
+            }
         }
         if (!board.apply(command)) {
             sender.sendEditError(command instanceof CanvasCommand.Draw
@@ -80,8 +94,14 @@ public final class CanvasServer implements AutoCloseable {
             return;
         }
 
+        if (command instanceof CanvasCommand.Draw) {
+            shapeAuthors.put(command.id(), username);
+        } else if (command instanceof CanvasCommand.Delete) {
+            shapeAuthors.remove(command.id());
+        }
+
         List<String> update = List.of(CanvasProtocol.encode(command));
-        clients.removeIf(client -> {
+        clients.keySet().removeIf(client -> {
             if (client.enqueue(update)) {
                 return false;
             }
