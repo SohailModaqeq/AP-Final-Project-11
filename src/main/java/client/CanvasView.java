@@ -1,12 +1,14 @@
 package client;
 
 import javafx.application.Platform;
+import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.Separator;
 import javafx.scene.control.ToggleGroup;
@@ -14,12 +16,14 @@ import javafx.scene.control.ToolBar;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import model.CanvasBoard;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
+import protocol.CanvasProtocol.Presence;
 
 import java.util.UUID;
 
@@ -36,6 +40,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     private final ColorPicker colorPicker = new ColorPicker(Color.BLACK);
     private final Label connectionStatus = new Label("Connecting to the canvas server…");
     private final Label editError = new Label();
+    private final ListView<String> connectedUsers = new ListView<>();
     private final ToolBar tools;
 
     private Tool tool = Tool.DRAW;
@@ -51,6 +56,15 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         tools = buildTools();
         setTop(tools);
         setCenter(canvas);
+        Label userListLabel = new Label("Connected users");
+        userListLabel.setLabelFor(connectedUsers);
+        connectedUsers.setId("connected-users");
+        connectedUsers.setPrefWidth(165);
+        connectedUsers.setPlaceholder(new Label("No users connected"));
+        VBox userPanel = new VBox(6, userListLabel, connectedUsers);
+        userPanel.setPadding(new Insets(8));
+        VBox.setVgrow(connectedUsers, Priority.ALWAYS);
+        setRight(userPanel);
         editError.setWrapText(true);
         editError.setVisible(false);
         editError.managedProperty().bind(editError.visibleProperty());
@@ -68,6 +82,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     void connect(String host, int port) {
         connection.start(
                 command -> Platform.runLater(() -> apply(command)),
+                presence -> Platform.runLater(() -> updatePresence(presence)),
                 error -> Platform.runLater(() -> {
                     editError.setText("Edit rejected: " + error.message());
                     editError.setVisible(true);
@@ -81,10 +96,21 @@ final class CanvasView extends BorderPane implements AutoCloseable {
                 message -> Platform.runLater(() -> {
                     setConnected(false);
                     resetGesture();
+                    connectedUsers.getItems().clear();
                     editError.setVisible(false);
                     connectionStatus.setText(message);
                     redraw();
                 }));
+    }
+
+    private void updatePresence(Presence presence) {
+        var users = connectedUsers.getItems();
+        if (!presence.joined()) {
+            users.remove(presence.username());
+        } else if (!users.contains(presence.username())) {
+            users.add(presence.username());
+            FXCollections.sort(users);
+        }
     }
 
     private ToolBar buildTools() {

@@ -12,6 +12,7 @@ import protocol.AccountProtocol;
 import protocol.AccountProtocol.Result;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
+import protocol.CanvasProtocol.Presence;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -24,6 +25,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.net.InetAddress;
+import java.net.SocketTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -37,10 +39,11 @@ import java.util.concurrent.TimeUnit;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CanvasServerTest {
-    private static final String USERNAME = "sahar";
+    private static final String USERNAME = "سحر نوری";
     private static final String SECOND_USERNAME = "darya";
     private static final String PASSWORD = "رمز پیشنهادی";
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
@@ -80,6 +83,36 @@ class CanvasServerTest {
 
     @Test
     @Timeout(15)
+    void showsOnePresenceEntryUntilAnAccountsLastSessionLeaves(@TempDir Path directory) throws Exception {
+        AuthenticationManager accounts = new AuthenticationManager(directory.resolve("server-users.txt"));
+        assertTrue(accounts.register(USERNAME, PASSWORD));
+        assertTrue(accounts.register(SECOND_USERNAME, PASSWORD));
+        try (SSLServerSocket listener = listen(); CanvasServer server = new CanvasServer(listener, accounts)) {
+            serve(server);
+            try (Peer observer = new Peer(listener.getLocalPort());
+                 Peer original = new Peer(listener.getLocalPort());
+                 Peer duplicate = new Peer(listener.getLocalPort())) {
+                observer.signIn(USERNAME);
+                observer.expectPresence(USERNAME, true);
+                assertEquals(CanvasProtocol.READY, observer.readLine());
+
+                original.signIn(SECOND_USERNAME);
+                expectBothUsers(original);
+                observer.expectPresence(SECOND_USERNAME, true);
+
+                duplicate.signIn(SECOND_USERNAME);
+                expectBothUsers(duplicate);
+                original.close();
+                observer.expectNoUpdate();
+
+                duplicate.close();
+                observer.expectPresence(SECOND_USERNAME, false);
+            }
+        }
+    }
+
+    @Test
+    @Timeout(15)
     void registersOneAccountOnTheServer(@TempDir Path directory) throws Exception {
         Path accountFile = directory.resolve("server-users.txt");
         AuthenticationManager accounts = new AuthenticationManager(accountFile);
@@ -106,9 +139,11 @@ class CanvasServerTest {
             try (Peer first = new Peer(listener.getLocalPort());
                  Peer second = new Peer(listener.getLocalPort())) {
                 first.signIn(USERNAME);
-                second.signIn(SECOND_USERNAME);
+                first.expectPresence(USERNAME, true);
                 assertEquals(CanvasProtocol.READY, first.readLine());
-                assertEquals(CanvasProtocol.READY, second.readLine());
+                second.signIn(SECOND_USERNAME);
+                expectBothUsers(second);
+                first.expectPresence(SECOND_USERNAME, true);
 
                 Shape circle = new Shape(ShapeType.CIRCLE, 50, 50, 30, 25, 0x000000FF);
                 Shape rectangle = new Shape(ShapeType.RECTANGLE, 65.5, 57, 55, 13, 0xFF0000FF);
@@ -151,7 +186,7 @@ class CanvasServerTest {
                     CanvasCommand.Delete delete = new CanvasCommand.Delete(secondDraw.id());
                     assertEquals(snapshot, List.of(late.readCommand(), late.readCommand()));
                     second.send(delete);
-                    assertEquals(CanvasProtocol.READY, late.readLine());
+                    expectBothUsers(late);
                     assertEquals(delete, late.readCommand());
                     assertEquals(delete, first.readCommand());
                     assertEquals(delete, second.readCommand());
@@ -176,6 +211,12 @@ class CanvasServerTest {
                 }
             }
         }
+    }
+
+    private static void expectBothUsers(Peer peer) throws IOException {
+        peer.expectPresence(SECOND_USERNAME, true);
+        peer.expectPresence(USERNAME, true);
+        assertEquals(CanvasProtocol.READY, peer.readLine());
     }
 
     private static SSLServerSocket listen() throws IOException {
@@ -235,6 +276,20 @@ class CanvasServerTest {
 
         CanvasCommand readCommand() throws IOException {
             return CanvasProtocol.decode(readLine());
+        }
+
+        void expectPresence(String username, boolean joined) throws IOException {
+            assertEquals(Optional.of(new Presence(username, joined)), CanvasProtocol.decodePresence(readLine()));
+        }
+
+        void expectNoUpdate() throws IOException {
+            int previousTimeout = socket.getSoTimeout();
+            socket.setSoTimeout(350);
+            try {
+                assertThrows(SocketTimeoutException.class, this::readLine);
+            } finally {
+                socket.setSoTimeout(previousTimeout);
+            }
         }
 
         @Override

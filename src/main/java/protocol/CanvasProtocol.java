@@ -7,6 +7,9 @@ import model.shapes.ShapeType;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
@@ -16,6 +19,8 @@ import java.util.UUID;
 public final class CanvasProtocol {
     public static final String READY = "ready";
     private static final String EDIT_ERROR_PREFIX = "error ";
+    private static final String JOINED_PREFIX = "joined ";
+    private static final String LEFT_PREFIX = "left ";
     static final int MAX_LINE_LENGTH = 512;
 
     public enum EditError {
@@ -35,7 +40,31 @@ public final class CanvasProtocol {
         }
     }
 
+    public record Presence(String username, boolean joined) {}
+
     private CanvasProtocol() {
+    }
+
+    public static String encodePresence(String username, boolean joined) {
+        return (joined ? JOINED_PREFIX : LEFT_PREFIX)
+                + Base64.getEncoder().encodeToString(username.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static Optional<Presence> decodePresence(String line) {
+        boolean joined = line.startsWith(JOINED_PREFIX);
+        if (!joined && !line.startsWith(LEFT_PREFIX)) {
+            return Optional.empty();
+        }
+        String prefix = joined ? JOINED_PREFIX : LEFT_PREFIX;
+        try {
+            String username = AccountProtocol.decodeField(line.substring(prefix.length()));
+            if (username.isBlank()) {
+                throw new IllegalArgumentException("Presence update is missing a username.");
+            }
+            return Optional.of(new Presence(username, joined));
+        } catch (CharacterCodingException exception) {
+            throw new IllegalArgumentException("Invalid username in presence update.", exception);
+        }
     }
 
     public static String encodeEditError(EditError error) {

@@ -33,7 +33,11 @@ final class ClientHandler implements Runnable {
     }
 
     boolean enqueue(List<String> batch) {
-        return !socket.isClosed() && outgoing.offer(batch);
+        return !isClosed() && outgoing.offer(batch);
+    }
+
+    boolean isClosed() {
+        return socket.isClosed();
     }
 
     void sendEditError(EditError error) {

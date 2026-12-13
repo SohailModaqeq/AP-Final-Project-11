@@ -5,6 +5,7 @@ import protocol.AccountProtocol;
 import protocol.AccountProtocol.Result;
 import protocol.CanvasProtocol;
 import protocol.CanvasProtocol.EditError;
+import protocol.CanvasProtocol.Presence;
 
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -78,9 +79,9 @@ final class CanvasConnection implements AutoCloseable {
         }
     }
 
-    void start(Consumer<CanvasCommand> onCommand,
+    void start(Consumer<CanvasCommand> onCommand, Consumer<Presence> onPresence,
                Consumer<EditError> onEditError, Runnable onReady, Consumer<String> onDisconnected) {
-        Thread.startVirtualThread(() -> receive(onCommand, onEditError, onReady, onDisconnected));
+        Thread.startVirtualThread(() -> receive(onCommand, onPresence, onEditError, onReady, onDisconnected));
     }
 
     boolean send(CanvasCommand command) {
@@ -91,7 +92,7 @@ final class CanvasConnection implements AutoCloseable {
         return false;
     }
 
-    private void receive(Consumer<CanvasCommand> onCommand,
+    private void receive(Consumer<CanvasCommand> onCommand, Consumer<Presence> onPresence,
                          Consumer<EditError> onEditError, Runnable onReady, Consumer<String> onDisconnected) {
         Thread writerThread = null;
         String status = "Disconnected from the canvas server.";
@@ -104,6 +105,11 @@ final class CanvasConnection implements AutoCloseable {
                     ready = true;
                     socket.setSoTimeout(0);
                     onReady.run();
+                    continue;
+                }
+                var presence = CanvasProtocol.decodePresence(line);
+                if (presence.isPresent()) {
+                    onPresence.accept(presence.get());
                     continue;
                 }
                 if (ready) {

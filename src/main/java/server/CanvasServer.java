@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 public final class CanvasServer implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(CanvasServer.class.getName());
@@ -67,18 +68,25 @@ public final class CanvasServer implements AutoCloseable {
         for (CanvasCommand.Draw draw : board.snapshot()) {
             snapshot.add(CanvasProtocol.encode(draw));
         }
+        Stream.concat(clients.values().stream(), Stream.of(username)).distinct().sorted()
+                .map(name -> CanvasProtocol.encodePresence(name, true))
+                .forEach(snapshot::add);
         snapshot.add(CanvasProtocol.READY);
         if (!client.enqueue(snapshot)) {
             return false;
         }
+        boolean firstConnection = !clients.containsValue(username);
         clients.put(client, username);
+        if (firstConnection) {
+            broadcast(CanvasProtocol.encodePresence(username, true), client);
+        }
         return true;
     }
 
     // Applying an edit and queueing its broadcast are one operation.
     synchronized void apply(ClientHandler sender, CanvasCommand command) {
         String username = clients.get(sender);
-        if (listener.isClosed() || username == null) {
+        if (listener.isClosed() || username == null || sender.isClosed()) {
             return;
         }
         if (command instanceof CanvasCommand.Delete) {
@@ -100,19 +108,24 @@ public final class CanvasServer implements AutoCloseable {
             shapeAuthors.remove(command.id());
         }
 
-        List<String> update = List.of(CanvasProtocol.encode(command));
-        clients.keySet().removeIf(client -> {
-            if (client.enqueue(update)) {
-                return false;
+        broadcast(CanvasProtocol.encode(command), null);
+    }
+
+    private void broadcast(String line, ClientHandler excluded) {
+        List<String> update = List.of(line);
+        for (ClientHandler client : clients.keySet()) {
+            if (client != excluded && !client.enqueue(update)) {
+                client.close();
             }
-            client.close();
-            return true;
-        });
+        }
     }
 
     synchronized void leave(ClientHandler client) {
-        clients.remove(client);
+        String username = clients.remove(client);
         connections.remove(client);
+        if (username != null && !listener.isClosed() && !clients.containsValue(username)) {
+            broadcast(CanvasProtocol.encodePresence(username, false), null);
+        }
     }
 
     @Override
