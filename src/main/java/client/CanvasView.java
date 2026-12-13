@@ -14,6 +14,7 @@ import javafx.scene.control.ToolBar;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import model.CanvasBoard;
 import model.CanvasCommand;
@@ -34,6 +35,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     private final ComboBox<ShapeType> shapePicker = new ComboBox<>();
     private final ColorPicker colorPicker = new ColorPicker(Color.BLACK);
     private final Label connectionStatus = new Label("Connecting to the canvas server…");
+    private final Label editError = new Label();
     private final ToolBar tools;
 
     private Tool tool = Tool.DRAW;
@@ -48,8 +50,12 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         tools = buildTools();
         setTop(tools);
         setCenter(canvas);
-        setBottom(connectionStatus);
-        setMargin(connectionStatus, new Insets(5, 8, 5, 8));
+        editError.setWrapText(true);
+        editError.setVisible(false);
+        editError.managedProperty().bind(editError.visibleProperty());
+        VBox status = new VBox(4, connectionStatus, editError);
+        setBottom(status);
+        setMargin(status, new Insets(5, 8, 5, 8));
 
         canvas.setId("drawing-canvas");
         canvas.setOnMousePressed(this::press);
@@ -61,6 +67,11 @@ final class CanvasView extends BorderPane implements AutoCloseable {
     void connect(String host, int port) {
         connection.start(host, port,
                 command -> Platform.runLater(() -> apply(command)),
+                error -> Platform.runLater(() -> {
+                    editError.setText("Edit rejected: " + error.message());
+                    editError.setVisible(true);
+                    redraw();
+                }),
                 () -> Platform.runLater(() -> {
                     setConnected(true);
                     connectionStatus.setText("Connected to " + host + ":" + port);
@@ -69,6 +80,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
                 message -> Platform.runLater(() -> {
                     setConnected(false);
                     resetGesture();
+                    editError.setVisible(false);
                     connectionStatus.setText(message);
                     redraw();
                 }));
@@ -104,6 +116,7 @@ final class CanvasView extends BorderPane implements AutoCloseable {
         if (!ready || event.getButton() != MouseButton.PRIMARY) {
             return;
         }
+        editError.setVisible(false);
         gestureTool = tool;
         start = new Point2D(event.getX(), event.getY());
         end = start;

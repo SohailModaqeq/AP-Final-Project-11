@@ -3,6 +3,7 @@ package server;
 import model.CanvasBoard;
 import model.CanvasCommand;
 import protocol.CanvasProtocol;
+import protocol.CanvasProtocol.EditError;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -55,7 +56,12 @@ public final class CanvasServer implements AutoCloseable {
 
     // Applying an edit and queueing its broadcast are one operation.
     synchronized void apply(ClientHandler sender, CanvasCommand command) {
-        if (listener.isClosed() || !clients.contains(sender) || !board.apply(command)) {
+        if (listener.isClosed() || !clients.contains(sender)) {
+            return;
+        }
+        if (!board.apply(command)) {
+            sender.sendEditError(command instanceof CanvasCommand.Draw
+                    ? EditError.DUPLICATE_SHAPE : EditError.SHAPE_NOT_FOUND);
             return;
         }
 

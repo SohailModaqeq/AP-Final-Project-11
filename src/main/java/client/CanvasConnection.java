@@ -2,6 +2,7 @@ package client;
 
 import model.CanvasCommand;
 import protocol.CanvasProtocol;
+import protocol.CanvasProtocol.EditError;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -25,9 +26,9 @@ final class CanvasConnection implements AutoCloseable {
     private final BlockingQueue<CanvasCommand> outgoing = new ArrayBlockingQueue<>(256);
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    void start(String host, int port, Consumer<CanvasCommand> onCommand, Runnable onReady,
-               Consumer<String> onDisconnected) {
-        Thread.startVirtualThread(() -> receive(host, port, onCommand, onReady, onDisconnected));
+    void start(String host, int port, Consumer<CanvasCommand> onCommand,
+               Consumer<EditError> onEditError, Runnable onReady, Consumer<String> onDisconnected) {
+        Thread.startVirtualThread(() -> receive(host, port, onCommand, onEditError, onReady, onDisconnected));
     }
 
     boolean send(CanvasCommand command) {
@@ -38,8 +39,8 @@ final class CanvasConnection implements AutoCloseable {
         return false;
     }
 
-    private void receive(String host, int port, Consumer<CanvasCommand> onCommand, Runnable onReady,
-                         Consumer<String> onDisconnected) {
+    private void receive(String host, int port, Consumer<CanvasCommand> onCommand,
+                         Consumer<EditError> onEditError, Runnable onReady, Consumer<String> onDisconnected) {
         Thread writerThread = null;
         String status = "Disconnected from the canvas server.";
         try {
@@ -60,6 +61,13 @@ final class CanvasConnection implements AutoCloseable {
                     socket.setSoTimeout(0);
                     onReady.run();
                     continue;
+                }
+                if (ready) {
+                    var error = CanvasProtocol.decodeEditError(line);
+                    if (error.isPresent()) {
+                        onEditError.accept(error.get());
+                        continue;
+                    }
                 }
                 CanvasCommand command = CanvasProtocol.decode(line);
                 if (!ready && !(command instanceof CanvasCommand.Draw)) {

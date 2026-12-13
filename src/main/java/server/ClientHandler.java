@@ -1,6 +1,7 @@
 package server;
 
 import protocol.CanvasProtocol;
+import protocol.CanvasProtocol.EditError;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -28,6 +29,12 @@ final class ClientHandler implements Runnable {
 
     boolean enqueue(List<String> batch) {
         return !socket.isClosed() && outgoing.offer(batch);
+    }
+
+    void sendEditError(EditError error) {
+        if (!enqueue(List.of(CanvasProtocol.encodeEditError(error)))) {
+            close();
+        }
     }
 
     @Override
@@ -61,6 +68,7 @@ final class ClientHandler implements Runnable {
                 server.apply(this, CanvasProtocol.decode(line));
             } catch (IllegalArgumentException exception) {
                 LOG.log(System.Logger.Level.DEBUG, "Rejected canvas command: {0}", exception.getMessage());
+                sendEditError(EditError.INVALID_COMMAND);
             }
         }
     }

@@ -9,14 +9,43 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /** UTF-8 commands, one per line. The server ends a new client's snapshot with READY. */
 public final class CanvasProtocol {
     public static final String READY = "ready";
+    private static final String EDIT_ERROR_PREFIX = "error ";
     private static final int MAX_LINE_LENGTH = 512;
 
+    public enum EditError {
+        INVALID_COMMAND("This edit contains invalid data."),
+        SHAPE_NOT_FOUND("That shape is no longer on the canvas."),
+        DUPLICATE_SHAPE("A shape with this ID already exists.");
+
+        private final String message;
+
+        EditError(String message) {
+            this.message = message;
+        }
+
+        public String message() {
+            return message;
+        }
+    }
+
     private CanvasProtocol() {
+    }
+
+    public static String encodeEditError(EditError error) {
+        return EDIT_ERROR_PREFIX + error.name();
+    }
+
+    public static Optional<EditError> decodeEditError(String line) {
+        if (!line.startsWith(EDIT_ERROR_PREFIX)) {
+            return Optional.empty();
+        }
+        return Optional.of(EditError.valueOf(line.substring(EDIT_ERROR_PREFIX.length())));
     }
 
     public static String encode(CanvasCommand command) {

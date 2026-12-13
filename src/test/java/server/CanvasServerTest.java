@@ -6,6 +6,7 @@ import model.shapes.ShapeType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import protocol.CanvasProtocol;
+import protocol.CanvasProtocol.EditError;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -16,6 +17,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
@@ -60,6 +62,9 @@ class CanvasServerTest {
                 first.send(new CanvasCommand.Draw(firstDraw.id(), rectangle));
                 first.send(move);
                 first.send(recolor);
+                assertEquals(Optional.of(EditError.INVALID_COMMAND), CanvasProtocol.decodeEditError(first.readLine()));
+                assertEquals(Optional.of(EditError.SHAPE_NOT_FOUND), CanvasProtocol.decodeEditError(first.readLine()));
+                assertEquals(Optional.of(EditError.DUPLICATE_SHAPE), CanvasProtocol.decodeEditError(first.readLine()));
                 assertEquals(List.of(move, recolor), List.of(first.readCommand(), first.readCommand()));
                 assertEquals(List.of(move, recolor), List.of(second.readCommand(), second.readCommand()));
 
