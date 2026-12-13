@@ -1,4 +1,4 @@
-package client.auth;
+package auth;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -18,6 +18,10 @@ public final class AuthenticationManager {
 
     private final Path userFile;
     private final Path legacyFile;
+
+    public AuthenticationManager(Path userFile) {
+        this(userFile, userFile);
+    }
 
     public AuthenticationManager(Path userFile, Path legacyFile) {
         this.userFile = userFile.toAbsolutePath().normalize();

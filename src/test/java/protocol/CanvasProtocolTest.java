@@ -3,6 +3,8 @@ package protocol;
 import model.CanvasCommand;
 import model.shapes.Shape;
 import model.shapes.ShapeType;
+import model.shapes.Stroke.Point;
+import model.shapes.TextLabel;
 import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
@@ -27,6 +29,41 @@ class CanvasProtocolTest {
                 new CanvasCommand.Recolor(id, 0xFE010287), new CanvasCommand.Delete(id))) {
             assertRoundTrip(command);
         }
+    }
+
+    @Test
+    void roundTripsUnicodeTextWithinTheLineLimit() throws IOException {
+        assertRoundTrip(new CanvasCommand.PlaceText(id, new TextLabel(12.5, 23.75, "  یادداشت 🌷 test  ", 0xFEDCBA42)));
+
+        String text = "🌷".repeat(75);
+        var maximum = new CanvasCommand.PlaceText(id,
+                new TextLabel(-Double.MAX_VALUE, -Double.MIN_NORMAL, text, 0x123456FF));
+        assertEquals(maximum, CanvasProtocol.decode(CanvasProtocol.readLine(reader(CanvasProtocol.encode(maximum) + "\n"))));
+        assertThrows(IllegalArgumentException.class, () -> new TextLabel(0, 0, text + "x", 0));
+
+        String prefix = "place-text " + id + " 0 0 000000ff ";
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode(prefix + "??"));
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode(prefix + "/w=="));
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode(prefix + "IA=="));
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode(prefix + "YQpi"));
+    }
+
+    @Test
+    void roundTripsStrokeCommandsWithinTheLineLimit() throws IOException {
+        Point start = new Point(12.5, -4.25);
+        assertRoundTrip(new CanvasCommand.StartStroke(id, start, 0xFEDCBA42));
+
+        Point largePoint = new Point(-Double.MAX_VALUE, -Double.MIN_NORMAL);
+        var append = new CanvasCommand.AppendStroke(id,
+                java.util.Collections.nCopies(CanvasCommand.AppendStroke.MAX_POINTS, largePoint));
+        String encoded = CanvasProtocol.encode(append);
+        assertEquals(append, CanvasProtocol.decode(CanvasProtocol.readLine(reader(encoded + "\n"))));
+        assertRoundTrip(new CanvasCommand.FinishStroke(id));
+
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode("stroke-append " + id + " 1"));
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode("stroke-append " + id + " 1 NaN"));
+        assertThrows(IllegalArgumentException.class, () -> CanvasProtocol.decode("stroke-append " + id
+                + " 1 1".repeat(CanvasCommand.AppendStroke.MAX_POINTS + 1)));
     }
 
     @Test
